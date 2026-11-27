@@ -1,6 +1,8 @@
 // ============================================================
-// ⚡ DevPulse - Backend Server (server.js) — v3 FIXED
-// Fix: env load ab Node 22 ke BUILT-IN se (koi package nahi chahiye)
+// DevPulse - Backend Server (server.js) — v5 SPRINT 6 (FIXED)
+// FIX: /api/send + /api/payload mount lines ab ROUTES section me hain.
+// (Pehle IMPORTS me the — app banne se pehle app.use crash karta hai:
+//  "Cannot access 'app' before initialization". Ye version use karo as-is.)
 // Order: Env -> Imports -> App -> Middleware -> Routes -> Socket.io -> DB+Listen
 // ============================================================
 
@@ -19,19 +21,28 @@ const http = require('http');
 const mongoose = require('mongoose');
 const { Server } = require('socket.io');
 
-// Routes ke requires (routes folder me ye 3 files honi chahiye:
-// endpoints.js, webhooks.js, analytics.js - naam alag hai to yahan theek karo)
+// Routes ke requires (sirf require yahan — app.use routes section me)
 const endpointRoutes = require('./routes/endpoints');
 const webhookRoutes = require('./routes/webhook');
 const analyticsRoutes = require('./routes/analytics');
 const generateRoutes = require('./routes/generate');
+const sendRoutes = require('./routes/send');       // Sprint 6: signed test sender
+const payloadRoutes = require('./routes/payload'); // Smart payload engine
 
 // ---------- 3) APP BANAO (iske baad hi koi app.use!) ----------
 const app = express(); // <-- app YAHAN paida hota hai
 
 // ---------- 4) MIDDLEWARE ----------
 app.use(cors({ origin: '*' })); // dev ke liye open CORS
-app.use(express.json()); // JSON body parse - webhook payloads ke liye zaroori
+
+// Sprint 6: raw body capture - HMAC signature RAW bytes pe banta hai,
+// parsed/re-stringified JSON pe nahi (key order badal jata hai).
+// verify callback parsing se pehle buffer pakar leta hai.
+app.use(express.json({
+    verify: (req, res, buf) => {
+        req.rawBody = buf;
+    },
+}));
 
 // ---------- 5) ROUTES (app banne ke baad) ----------
 // Health check - browser me http://localhost:5000 kholo to ye dikhega
@@ -39,9 +50,11 @@ app.get('/', (req, res) => {
     res.json({ status: 'ok', message: '⚡ DevPulse API chal rahi hai!' });
 });
 
-app.use('/api/endpoints', endpointRoutes);   // endpoint CRUD + logs + chaos
+app.use('/api/endpoints', endpointRoutes);   // endpoint CRUD + logs + chaos + secret
 app.use('/api/analytics', analyticsRoutes);  // analytics ka data
-app.use('/api/generate', generateRoutes);
+app.use('/api/generate', generateRoutes);    // purana generate route (pehle se tha)
+app.use('/api/send', sendRoutes);            // Sprint 6: signed send (secret server pe)
+app.use('/api/payload', payloadRoutes);      // Smart payload engine (new)
 app.use('/hooks', webhookRoutes);            // webhook receiver (sab methods)
 
 // ---------- 6) SOCKET.IO SETUP ----------
@@ -88,7 +101,6 @@ const MONGO_URI =
 mongoose
     .connect(MONGO_URI)
     .then(() => {
-        // Password hai to mask kar ke dikhao (pro habit 😎)
         console.log('✅ Database connected successfully');
         server.listen(PORT, () => {
             console.log(`🔥 DevPulse backend chal gaya: http://localhost:${PORT}`);

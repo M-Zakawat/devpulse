@@ -1,5 +1,5 @@
 // ============================================================
-// 📦 DevPulse - Endpoint Model (chaos settings ke saath)
+// DevPulse - Endpoint Model (chaos + secret ke saath)
 // ============================================================
 const mongoose = require('mongoose');
 
@@ -19,7 +19,14 @@ const endpointSchema = new mongoose.Schema(
             type: String,
             default: '',
         },
-        // Chaos testing settings - YE FIELD PEHLE MISSING THI!
+        // Sprint 6: webhook secret - GitHub isi se payload ko
+        // HMAC-SHA256 me sign karta hai (X-Hub-Signature-256 header)
+        // Khali '' = open mode (verification skip)
+        secret: {
+            type: String,
+            default: '',
+        },
+        // Chaos testing settings
         chaos: {
             enabled: { type: Boolean, default: false },
             delayMs: { type: Number, default: 0 },        // kitna delay (ms)

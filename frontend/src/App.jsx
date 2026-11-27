@@ -1,6 +1,8 @@
-// frontend/src/App.jsx — v6 FINAL (Sprint 5)
-// Dashboard + Chaos + Live Logs + Analytics + 🧠 Smart Payload Generator
-// Fixes: {data:[...]} shape handle, nested chaos config sync, empty-name feedback
+// frontend/src/App.jsx — v8 (Sprint 6.5 — Navy Neon Dashboard)
+// Dashboard + Chaos + Live Logs + Analytics + Smart Payload + HMAC Secret & SIG badges
+// v8 naya: Navy/Neon-Blue theme (dark blueprint style) + Live stat cards
+//          + SVG Traffic Pulse chart + Status Split donut + left icon rail
+// Signed send: SmartPayload.jsx handle karta hai (backend /api/send se)
 // Golden ordering: States → Refs → Functions → Effects → UI
 
 import { useState, useEffect, useRef } from 'react';
@@ -29,8 +31,10 @@ const statusColor = (code) => {
 
 const CHAOS_STATUSES = [200, 204, 400, 401, 403, 404, 429, 500, 502, 503, 504];
 
+// Navy theme ka card — har jagah same look
+const CARD = 'rounded-xl border border-[#1d3260] bg-[#0a142b]/90 shadow-[0_0_24px_rgba(37,99,235,0.08)]';
+
 // ── Response parse helpers (backend ki har shape handle karte hain) ──
-// Backend kabhi [array] bhejta hai, kabhi {data: [...]}, kabhi {endpoints: [...]}
 const pickArray = (data) => {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.endpoints)) return data.endpoints;
@@ -41,6 +45,123 @@ const pickArray = (data) => {
 };
 
 const pickOne = (data) => data?.endpoint || data?.data || data?.result || data || null;
+
+// ── Dashboard chart helpers + chhote SVG components (koi extra npm package nahi) ──
+const BUCKETS = 12; // pichhle 12 minute ka pulse
+
+const bucketize = (logs, filterFn) => {
+  const now = Date.now();
+  const arr = new Array(BUCKETS).fill(0);
+  (logs || []).forEach((l) => {
+    if (filterFn && !filterFn(l)) return;
+    const t = new Date(l.createdAt).getTime();
+    if (isNaN(t)) return;
+    const minsAgo = Math.floor((now - t) / 60000);
+    if (minsAgo >= 0 && minsAgo < BUCKETS) arr[BUCKETS - 1 - minsAgo]++;
+  });
+  return arr;
+};
+
+const Sparkline = ({ data, stroke = '#38bdf8' }) => {
+  const w = 90, h = 28;
+  const max = Math.max(...data, 1);
+  const pts = data
+    .map((v, i) => `${(i / Math.max(data.length - 1, 1)) * w},${h - (v / max) * (h - 4) - 2}`)
+    .join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-[90px] h-7 shrink-0">
+      <polyline points={pts} fill="none" stroke={stroke} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+const AreaChart = ({ data }) => {
+  const w = 300, h = 90;
+  const max = Math.max(...data, 1);
+  const pts = data
+    .map((v, i) => `${(i / Math.max(data.length - 1, 1)) * w},${h - (v / max) * (h - 10) - 5}`)
+    .join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[90px]" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="pulse" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="#1d3260" strokeWidth="1" />
+      ))}
+      <polygon points={`0,${h} ${pts} ${w},${h}`} fill="url(#pulse)" />
+      <polyline points={pts} fill="none" stroke="#38bdf8" strokeWidth="2" />
+    </svg>
+  );
+};
+
+const Donut = ({ parts }) => {
+  // parts: [{ label, value, color }] — status split ke liye
+  const total = parts.reduce((a, p) => a + p.value, 0);
+  const r = 38;
+  const C = 2 * Math.PI * r;
+  let offset = 0;
+  return (
+    <div className="flex items-center gap-4">
+      <svg viewBox="0 0 100 100" className="w-24 h-24 shrink-0">
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#12244a" strokeWidth="12" />
+        {total > 0 &&
+          parts.map((p) => {
+            const len = (p.value / total) * C;
+            const el = (
+              <circle
+                key={p.label}
+                cx="50" cy="50" r={r} fill="none"
+                stroke={p.color} strokeWidth="12"
+                strokeDasharray={`${len} ${C - len}`}
+                strokeDashoffset={-offset}
+                transform="rotate(-90 50 50)"
+              />
+            );
+            offset += len;
+            return el;
+          })}
+        <text x="50" y="54" textAnchor="middle" fill="#e2e8f0" fontSize="14" fontWeight="bold">{total}</text>
+      </svg>
+      <div className="space-y-1">
+        {parts.map((p) => (
+          <div key={p.label} className="flex items-center gap-2 text-xs">
+            <span className="w-2.5 h-2.5 rounded-sm" style={{ background: p.color }} />
+            <span className="text-slate-400">{p.label}</span>
+            <span className="text-slate-200 font-bold">{p.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const StatCard = ({ label, value, chip, chipClass, buckets, stroke }) => (
+  <div className={`${CARD} p-4`}>
+    <div className="text-[11px] text-slate-400">{label}</div>
+    <div className="mt-1 flex items-end justify-between gap-2">
+      <span className="text-2xl font-bold text-white">{value}</span>
+      <Sparkline data={buckets} stroke={stroke} />
+    </div>
+    <span className={`mt-2 inline-block text-[10px] font-bold px-2 py-0.5 rounded ${chipClass}`}>{chip}</span>
+  </div>
+);
+
+const RailBtn = ({ icon, title, active, onClick }) => (
+  <button
+    onClick={onClick}
+    title={title}
+    className={`w-10 h-10 rounded-lg text-lg flex items-center justify-center transition ${active
+        ? 'bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-[0_0_14px_rgba(56,189,248,0.25)]'
+        : 'text-slate-500 hover:text-slate-200 border border-transparent hover:bg-[#0d1a36]'
+      }`}
+  >
+    {icon}
+  </button>
+);
 
 export default function App() {
   // ═══ 1) STATES ═══
@@ -56,6 +177,10 @@ export default function App() {
   const [chaosDelay, setChaosDelay] = useState(2000);
   const [chaosStatus, setChaosStatus] = useState(500);
   const [chaosMsg, setChaosMsg] = useState('');
+  // Sprint 6: secret states — savedSecret = backend pe jo hai, secretInput = editing buffer
+  const [secretInput, setSecretInput] = useState('');
+  const [savedSecret, setSavedSecret] = useState('');
+  const [secretMsg, setSecretMsg] = useState('');
 
   // ═══ 2) REFS ═══
   const socketRef = useRef(null);
@@ -106,9 +231,11 @@ export default function App() {
     setActiveSlug(slug);
     setSelectedLog(null);
     loadLogs(slug);
-    // Chaos panel ko endpoint ke saved config se sync karo
-    // Backend me config NESTED hai: chaos: {enabled, delayMs, forcedStatus}
-    // (purana chaosConfig bhi padh lete hain — safe side)
+    // Sprint 6: secret panel ko endpoint ke saved secret se sync karo
+    setSecretInput(ep?.secret || '');
+    setSavedSecret(ep?.secret || '');
+    setSecretMsg('');
+    // Chaos panel ko endpoint ke saved config se sync karo (nested + flat dono)
     if (ep) {
       const ch = ep.chaos || ep.chaosConfig || {};
       setChaosEnabled(Boolean(ch.enabled));
@@ -167,8 +294,7 @@ export default function App() {
     }
   };
 
-  // Chaos apply — PUT request
-  // Backend ka route jo bhi shape padhta hai, sab de rahe hain (flat + nested)
+  // Chaos apply — PUT request (flat + nested dono namings bhejte hain)
   const applyChaos = async () => {
     if (!activeSlug) return;
     const delayMs = Number(chaosDelay) || 0;
@@ -178,14 +304,12 @@ export default function App() {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          // flat namings
           enabled: chaosEnabled,
           delayMs,
           status,
           forcedStatus: status,
           delay: delayMs,
           errorStatus: status,
-          // nested namings
           chaos: { enabled: chaosEnabled, delayMs, forcedStatus: status },
           chaosConfig: { enabled: chaosEnabled, delay: delayMs, errorStatus: status },
         }),
@@ -204,6 +328,37 @@ export default function App() {
       }
     } catch (err) {
       console.error('❌ Chaos fail:', err.message);
+    }
+  };
+
+  // Sprint 6: secret save/clear — endpoint ka HMAC mode switch karta hai
+  const applySecret = async () => {
+    if (!activeSlug) return;
+    const secret = secretInput.trim();
+    try {
+      const res = await fetch(`${API}/api/endpoints/${activeSlug}/secret`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSecretMsg(data?.error || 'Secret save fail — backend check karo');
+        setTimeout(() => setSecretMsg(''), 4000);
+        return;
+      }
+      setSavedSecret(secret); // backend ab isi state pe hai
+      setSecretMsg(
+        secret
+          ? 'Secret set ho gaya — LOCKED mode ON. Ab signature na mile ya galat ho to request 401 pe reject hogi'
+          : 'Secret clear — endpoint ab OPEN mode me hai (koi verification nahi)'
+      );
+      setTimeout(() => setSecretMsg(''), 5000);
+      loadEndpoints(); // sidebar ke endpoint objects bhi fresh karo
+    } catch (err) {
+      console.error('❌ Secret save fail:', err.message);
+      setSecretMsg('Backend tak request nahi pohanchi — server chal raha hai?');
+      setTimeout(() => setSecretMsg(''), 4000);
     }
   };
 
@@ -234,27 +389,51 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // ── Dashboard stats (logs se live compute — naya backend endpoint nahi chahiye) ──
+  const total = logs.length;
+  const okCount = logs.filter((l) => l.statusCode >= 200 && l.statusCode < 300).length;
+  const warn4 = logs.filter((l) => l.statusCode >= 400 && l.statusCode < 500).length;
+  const err5 = logs.filter((l) => l.statusCode >= 500).length;
+  const errCount = warn4 + err5;
+  const sigOkCount = logs.filter((l) => l.sigValid === true).length;
+  const allBuckets = bucketize(logs);
+  const okBuckets = bucketize(logs, (l) => l.statusCode >= 200 && l.statusCode < 300);
+  const errBuckets = bucketize(logs, (l) => l.statusCode >= 400);
+  const sigBuckets = bucketize(logs, (l) => l.sigValid === true);
+
   // ═══ 5) UI ═══
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="min-h-screen bg-[#050b1a] text-slate-100 relative">
+      {/* Upar halka neon glow — blueprint wala feel */}
+      <div
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{ background: 'radial-gradient(ellipse 60% 40% at 50% 0%, rgba(37,99,235,0.18), transparent 70%)' }}
+      />
+
       {/* Header */}
-      <header className="border-b border-zinc-800 px-6 py-3 flex items-center justify-between">
+      <header className="relative z-10 border-b border-[#16294f] bg-[#070f22]/85 backdrop-blur px-6 py-3 flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-bold flex items-center gap-2">⚡ DevPulse</h1>
-          <p className="text-[11px] text-zinc-500">Webhook Mocking & Chaos Testing Engine</p>
+          <h1 className="text-lg font-bold flex items-center gap-2">
+            <span className="text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.8)]">⚡</span> DevPulse
+          </h1>
+          <p className="text-[11px] text-slate-500">Webhook Mocking & Chaos Testing Engine</p>
         </div>
         <div className="flex items-center gap-4">
-          <nav className="flex gap-1 bg-zinc-800/60 rounded-lg p-1">
+          <nav className="flex gap-1 bg-[#0d1a36] border border-[#1d3260] rounded-lg p-1">
             <button
               onClick={() => setView('dashboard')}
-              className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'dashboard' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-zinc-200'
+              className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'dashboard'
+                  ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
               Dashboard
             </button>
             <button
               onClick={() => setView('analytics')}
-              className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'analytics' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-zinc-200'
+              className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'analytics'
+                  ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
               📊 Analytics
@@ -262,29 +441,40 @@ export default function App() {
           </nav>
           <div className="flex items-center gap-2">
             <span className={`w-2.5 h-2.5 rounded-full ${connected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
-            <span className="text-xs text-zinc-400">{connected ? 'Live' : 'Offline'}</span>
+            <span className="text-xs text-slate-400">{connected ? 'Live' : 'Offline'}</span>
           </div>
         </div>
       </header>
 
       {/* ═══ DASHBOARD VIEW ═══ */}
       {view === 'dashboard' && (
-        <div className="flex h-[calc(100vh-57px)]">
-          {/* Sidebar */}
-          <aside className="w-72 shrink-0 border-r border-zinc-800 p-4 overflow-y-auto flex flex-col gap-4">
+        <div className="relative z-10 flex h-[calc(100vh-57px)]">
+          {/* Icon rail — template jaisa left strip */}
+          <div className="w-14 shrink-0 border-r border-[#16294f] bg-[#070f22] flex flex-col items-center py-4 gap-2">
+            <div className="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-lg shadow-[0_0_14px_rgba(56,189,248,0.3)]">
+              ⚡
+            </div>
+            <div className="w-8 h-px bg-[#16294f] my-1" />
+            <RailBtn active={view === 'dashboard'} onClick={() => setView('dashboard')} icon="🏠" title="Dashboard" />
+            <RailBtn active={view === 'analytics'} onClick={() => setView('analytics')} icon="📊" title="Analytics" />
+            <div className="mt-auto text-[9px] text-slate-600 font-mono">v8</div>
+          </div>
+
+          {/* Sidebar — endpoints */}
+          <aside className="w-72 shrink-0 border-r border-[#16294f] bg-[#070f22] p-4 overflow-y-auto flex flex-col gap-4">
             <div>
-              <h2 className="text-sm font-semibold text-zinc-300 mb-2">Endpoints</h2>
+              <h2 className="text-sm font-semibold text-slate-300 mb-2">Endpoints</h2>
               <div className="flex gap-2">
                 <input
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && createEndpoint()}
                   placeholder="e.g. Payment Service"
-                  className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  className="flex-1 bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm outline-none focus:border-sky-500 placeholder:text-slate-600"
                 />
                 <button
                   onClick={createEndpoint}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-sm font-semibold"
+                  className="bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-lg text-sm font-semibold shadow-[0_0_16px_rgba(56,189,248,0.25)]"
                 >
                   + Create
                 </button>
@@ -297,16 +487,23 @@ export default function App() {
                   key={ep.slug}
                   onClick={() => selectEndpoint(ep.slug, ep)}
                   className={`text-left p-3 rounded-lg border transition ${ep.slug === activeSlug
-                      ? 'border-emerald-600 bg-emerald-500/10'
-                      : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700'
+                      ? 'border-sky-500 bg-sky-500/10 shadow-[0_0_16px_rgba(56,189,248,0.12)]'
+                      : 'border-[#16294f] bg-[#0a142b] hover:border-[#2b4a8f]'
                     }`}
                 >
-                  <div className="text-sm font-medium">{ep.name}</div>
-                  <div className="text-[11px] text-zinc-500 font-mono">/{ep.slug}</div>
+                  <div className="text-sm font-medium flex items-center gap-2">
+                    {ep.name}
+                    {(ep.secret || '').trim() ? (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">LOCKED</span>
+                    ) : (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#12244a] text-slate-500">OPEN</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono">/{ep.slug}</div>
                 </button>
               ))}
               {endpoints.length === 0 && (
-                <p className="text-xs text-zinc-600">Abhi koi endpoint nahi — pehla banao! 👆</p>
+                <p className="text-xs text-slate-600">Abhi koi endpoint nahi — pehla banao! 👆</p>
               )}
             </div>
           </aside>
@@ -314,65 +511,160 @@ export default function App() {
           {/* Main area */}
           <main className="flex-1 overflow-y-auto p-5 space-y-4">
             {!activeSlug ? (
-              <div className="h-full flex items-center justify-center text-zinc-600 text-sm">
+              <div className="h-full flex items-center justify-center text-slate-600 text-sm">
                 👈 Sidebar se endpoint select karo ya naya banao
               </div>
             ) : (
               <>
                 {/* URL bar */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-                  <div className="text-[11px] text-zinc-500 mb-2">
+                <div className={`${CARD} p-4`}>
+                  <div className="text-[11px] text-slate-500 mb-2">
                     Webhook URL — isko copy karke provider (GitHub/Stripe/Shopify) me paste karo
                   </div>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm font-mono text-emerald-400 truncate">
+                    <code className="flex-1 bg-[#050b1a] border border-[#16294f] rounded-lg px-3 py-2 text-sm font-mono text-sky-300 truncate">
                       {API}/hooks/{activeSlug}
                     </code>
                     <button
                       onClick={copyUrl}
-                      className="bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg text-sm shrink-0"
+                      className="bg-[#0d1a36] hover:bg-[#12244a] border border-[#1d3260] px-3 py-2 rounded-lg text-sm shrink-0"
                     >
                       {copied ? '✅ Copied' : '📋 Copy'}
                     </button>
                     <button
                       onClick={testGet}
-                      className="bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg text-sm shrink-0"
+                      className="bg-[#0d1a36] hover:bg-[#12244a] border border-[#1d3260] px-3 py-2 rounded-lg text-sm shrink-0"
                     >
                       🧪 Test GET
                     </button>
                   </div>
-                  <div className="text-[10px] text-zinc-600 mt-2">
+                  <div className="text-[10px] text-slate-500 mt-2">
                     💡 Provider ko dena ho to ngrok wala public URL use karo: https://TERA-NGROK.ngrok-free.app/hooks/{activeSlug}
+                  </div>
+                  <div className="text-[10px] text-slate-600 mt-1">
+                    ℹ️ Secret set ho to Test GET 401 dega — GET requests sign nahi hoti, ye bilkul normal hai
                   </div>
                 </div>
 
-                {/* Chaos panel */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                {/* Sprint 6.5 — Live stat cards */}
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                  <StatCard
+                    label="Total Requests"
+                    value={total}
+                    chip={`⚡ last ${total}`}
+                    chipClass="bg-sky-500/15 text-sky-400"
+                    buckets={allBuckets}
+                    stroke="#38bdf8"
+                  />
+                  <StatCard
+                    label="2xx Success"
+                    value={okCount}
+                    chip={total ? `${Math.round((okCount / total) * 100)}% of traffic` : '—'}
+                    chipClass="bg-emerald-500/15 text-emerald-400"
+                    buckets={okBuckets}
+                    stroke="#34d399"
+                  />
+                  <StatCard
+                    label="4xx / 5xx Errors"
+                    value={errCount}
+                    chip={total ? `${Math.round((errCount / total) * 100)}% of traffic` : '—'}
+                    chipClass="bg-red-500/15 text-red-400"
+                    buckets={errBuckets}
+                    stroke="#f87171"
+                  />
+                  <StatCard
+                    label="SIG Verified"
+                    value={sigOkCount}
+                    chip="🔒 HMAC passed"
+                    chipClass="bg-sky-500/15 text-sky-300"
+                    buckets={sigBuckets}
+                    stroke="#7dd3fc"
+                  />
+                </div>
+
+                {/* Charts row — Traffic Pulse + Status Split */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  <div className={`${CARD} p-4 lg:col-span-2`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-sm font-semibold text-white">📈 Traffic Pulse — last 12 min</h3>
+                      <span className="text-[10px] text-slate-500 font-mono">/{activeSlug}</span>
+                    </div>
+                    <AreaChart data={allBuckets} />
+                  </div>
+                  <div className={`${CARD} p-4`}>
+                    <h3 className="text-sm font-semibold text-white mb-2">🍩 Status Split</h3>
+                    <Donut
+                      parts={[
+                        { label: '2xx OK', value: okCount, color: '#34d399' },
+                        { label: '4xx Warn', value: warn4, color: '#fbbf24' },
+                        { label: '5xx Err', value: err5, color: '#f87171' },
+                        { label: 'Other', value: Math.max(total - okCount - errCount, 0), color: '#38bdf8' },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                {/* Sprint 6 — Signature Verification (HMAC) */}
+                <div className={`${CARD} p-4`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold">🌪️ Chaos Engineering</h3>
+                    <h3 className="text-sm font-semibold text-white">🔒 Signature Verification (HMAC)</h3>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${(savedSecret || '').trim()
+                          ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
+                          : 'bg-[#12244a] text-slate-500 border border-[#1d3260]'
+                        }`}
+                    >
+                      {(savedSecret || '').trim() ? 'LOCKED' : 'OPEN MODE'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      type="password"
+                      value={secretInput}
+                      onChange={(e) => setSecretInput(e.target.value)}
+                      placeholder="webhook secret (e.g. devpulse-secret-123)"
+                      className="flex-1 min-w-[220px] bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-sky-500 placeholder:text-slate-600"
+                    />
+                    <button
+                      onClick={applySecret}
+                      className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(56,189,248,0.3)]"
+                    >
+                      Save Secret
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-2">
+                    Yehi secret GitHub webhook settings ke Secret field me bhi daalna — dono match karein ge to delivery SIG OK hogi, warna 401 reject. Khali kar ke save karo to OPEN mode (koi verification nahi).
+                  </div>
+                  {secretMsg && <div className="mt-2 text-xs text-emerald-400">{secretMsg}</div>}
+                </div>
+
+                {/* Chaos panel */}
+                <div className={`${CARD} p-4`}>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-white">🌪️ Chaos Engineering</h3>
                     <button
                       onClick={() => setChaosEnabled(!chaosEnabled)}
                       className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${chaosEnabled
-                          ? 'bg-amber-500/20 text-amber-400 border-amber-600/50'
-                          : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                          ? 'bg-amber-500/20 text-amber-400 border-amber-600/50 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                          : 'bg-[#0d1a36] text-slate-400 border-[#1d3260]'
                         }`}
                     >
                       {chaosEnabled ? '🌪️ ON' : 'OFF'}
                     </button>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <label className="text-xs text-zinc-500">Delay (ms)</label>
+                    <label className="text-xs text-slate-500">Delay (ms)</label>
                     <input
                       type="number"
                       value={chaosDelay}
                       onChange={(e) => setChaosDelay(e.target.value)}
-                      className="w-24 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm outline-none"
+                      className="w-24 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
                     />
-                    <label className="text-xs text-zinc-500 ml-2">Force Status</label>
+                    <label className="text-xs text-slate-500 ml-2">Force Status</label>
                     <select
                       value={chaosStatus}
                       onChange={(e) => setChaosStatus(e.target.value)}
-                      className="bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm outline-none"
+                      className="bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
                     >
                       {CHAOS_STATUSES.map((s) => (
                         <option key={s} value={s}>{s}</option>
@@ -380,7 +672,7 @@ export default function App() {
                     </select>
                     <button
                       onClick={applyChaos}
-                      className="ml-auto bg-amber-600 hover:bg-amber-500 text-black font-bold px-4 py-1.5 rounded-lg text-sm"
+                      className="ml-auto bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(251,191,36,0.25)]"
                     >
                       ⚡ Apply
                     </button>
@@ -393,16 +685,16 @@ export default function App() {
                   {chaosMsg && <div className="mt-2 text-xs text-emerald-400">{chaosMsg}</div>}
                 </div>
 
-                {/* 🧠 Sprint 5 — Smart Payload (Chaos ke neeche, logs se pehle) */}
+                {/* Sprint 5 — Smart Payload (ab SIGNED send ke sath) */}
                 <SmartPayload slug={activeSlug} />
 
                 {/* Live logs */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                <div className={`${CARD} p-4`}>
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold">⚡ Webhook Logs ({logs.length})</h3>
+                    <h3 className="text-sm font-semibold text-white">⚡ Webhook Logs ({logs.length})</h3>
                     <button
                       onClick={() => { setLogs([]); setSelectedLog(null); }}
-                      className="text-xs text-zinc-500 hover:text-zinc-300"
+                      className="text-xs text-slate-500 hover:text-slate-300"
                     >
                       Clear
                     </button>
@@ -412,25 +704,31 @@ export default function App() {
                       <button
                         key={log._id}
                         onClick={() => setSelectedLog(log)}
-                        className="w-full flex items-center gap-3 bg-zinc-950 border border-zinc-800 hover:border-zinc-600 rounded-lg px-3 py-2 text-left transition"
+                        className="w-full flex items-center gap-3 bg-[#050b1a] border border-[#16294f] hover:border-sky-600/60 rounded-lg px-3 py-2 text-left transition"
                       >
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${METHOD_CLASS[log.method] || 'bg-zinc-700 text-zinc-300'}`}>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${METHOD_CLASS[log.method] || 'bg-[#12244a] text-slate-300'}`}>
                           {log.method}
                         </span>
-                        <span className="font-mono text-xs text-zinc-400 flex-1 truncate">/hooks/{log.slug}</span>
+                        <span className="font-mono text-xs text-slate-400 flex-1 truncate">/hooks/{log.slug}</span>
                         {log.chaosApplied && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">CHAOS</span>
+                        )}
+                        {log.sigValid === false && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-500/15 text-red-400">SIG FAIL</span>
+                        )}
+                        {log.sigValid === true && log.sigReason === 'verified' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">SIG OK</span>
                         )}
                         <span className={`text-xs font-bold px-2 py-0.5 rounded ${statusColor(log.statusCode)}`}>
                           {log.statusCode}
                         </span>
-                        <span className="text-[10px] text-zinc-600 shrink-0">
+                        <span className="text-[10px] text-slate-600 shrink-0">
                           {new Date(log.createdAt).toLocaleTimeString()}
                         </span>
                       </button>
                     ))}
                     {logs.length === 0 && (
-                      <p className="text-xs text-zinc-600 py-4 text-center">
+                      <p className="text-xs text-slate-600 py-4 text-center">
                         Abhi koi traffic nahi — Smart Payload se webhook fire karo 🚀
                       </p>
                     )}
@@ -439,17 +737,17 @@ export default function App() {
 
                 {/* X-Ray */}
                 {selectedLog && (
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                  <div className={`${CARD} p-4`}>
                     <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-semibold">🔍 X-Ray View — Full Payload</h3>
+                      <h3 className="text-sm font-semibold text-white">🔍 X-Ray View — Full Payload</h3>
                       <button
                         onClick={() => setSelectedLog(null)}
-                        className="text-xs text-zinc-500 hover:text-zinc-300"
+                        className="text-xs text-slate-500 hover:text-slate-300"
                       >
                         ✕ Close
                       </button>
                     </div>
-                    <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 max-h-80 overflow-auto">
+                    <div className="bg-[#050b1a] border border-[#16294f] rounded-lg p-3 max-h-80 overflow-auto">
                       <ReactJson src={selectedLog} theme="monokai" collapsed={1} displayDataTypes={false} />
                     </div>
                   </div>
@@ -462,7 +760,7 @@ export default function App() {
 
       {/* ═══ ANALYTICS VIEW ═══ */}
       {view === 'analytics' && (
-        <main className="h-[calc(100vh-57px)] overflow-y-auto">
+        <main className="relative z-10 h-[calc(100vh-57px)] overflow-y-auto">
           <Analytics slug={activeSlug} />
         </main>
       )}

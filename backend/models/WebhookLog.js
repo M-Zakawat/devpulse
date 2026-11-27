@@ -1,5 +1,5 @@
 // ============================================================
-// 📦 DevPulse - WebhookLog Model
+// DevPulse - WebhookLog Model
 // Har webhook ka "X-Ray snapshot" - 24hr baad khud delete (TTL)
 // ============================================================
 const mongoose = require('mongoose');
@@ -24,6 +24,11 @@ const webhookLogSchema = new mongoose.Schema({
     // Response jo humne wapas bheja
     statusCode: { type: Number, default: 200 },
     chaosApplied: { type: Boolean, default: false },
+    // Sprint 6: signature verification ka result
+    // sigValid: true/false, null = open mode (endpoint pe secret hi nahi)
+    sigValid: { type: Boolean, default: null },
+    // verified | no-secret-set | missing-signature-header | raw-body-missing | signature-mismatch
+    sigReason: { type: String, default: '' },
     // TTL INDEX: 86400 sec = 24 ghante baad Mongo khud delete karega
     createdAt: {
         type: Date,

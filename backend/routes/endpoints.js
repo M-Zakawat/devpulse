@@ -1,6 +1,6 @@
 // ============================================
 // DevPulse — backend/routes/endpoints.js
-// Endpoints CRUD + Chaos config yahan handle hoti hai
+// Endpoints CRUD + Chaos config + Secret (Sprint 6)
 // ============================================
 const express = require('express');
 const router = express.Router();
@@ -24,10 +24,11 @@ const makeSlug = async () => {
 
 // ============================================================
 // POST /api/endpoints → naya endpoint create
+// Sprint 6: ab optional 'secret' bhi accept karta hai
 // ============================================================
 router.post('/', async (req, res) => {
     try {
-        const { name, description } = req.body;
+        const { name, description, secret } = req.body;
 
         // Name required — frontend bhi check karta hai, yeh double safety hai
         if (!name || !name.trim()) {
@@ -40,6 +41,8 @@ router.post('/', async (req, res) => {
             name: name.trim(),
             description: description || '',
             slug,
+            // Sprint 6: secret (khali hua to open mode rehta hai)
+            secret: secret || '',
             // Fresh endpoint pe chaos by default OFF rehta hai
             chaos: { enabled: false, delayMs: 0, forcedStatus: null },
         });
@@ -77,14 +80,33 @@ router.get('/:slug/logs', async (req, res) => {
 });
 
 // ============================================================
+// PUT /api/endpoints/:slug/secret → Sprint 6: secret set/clear
+// Khali secret bhejo ({"secret": ""}) to open mode ho jayega
+// ============================================================
+router.put('/:slug/secret', async (req, res) => {
+    try {
+        const secret = (req.body || {}).secret || '';
+
+        const endpoint = await Endpoint.findOneAndUpdate(
+            { slug: req.params.slug },
+            { secret },
+            { returnDocument: 'after' } // updated doc wapis mile ga
+        );
+
+        if (!endpoint) {
+            return res.status(404).json({ error: 'Endpoint not found' });
+        }
+
+        res.json({ data: endpoint });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ============================================================
 // PUT /api/endpoints/:slug/chaos → chaos config apply
 //
-// 🐛 BUG FIX YAHAN HUA:
-// Purana code sirf 'chaosEnabled' destructure karta tha, lekin
-// frontend 'enabled' bhejta hai → !!undefined = false → chaos
-// kabhi ON nahi hota tha → har delivery instant 200 milti thi.
-//
-// Ab BULLETPROOF: har naming variant se value pick hoti hai —
+// BUG FIX (pehle wala): har naming variant se value pick hoti hai —
 // chaosEnabled / enabled / chaos.enabled / chaosConfig.enabled
 // (delay aur status ke purane/naye naam bhi covered hain).
 // ============================================================
@@ -108,7 +130,7 @@ router.put('/:slug/chaos', async (req, res) => {
         const endpoint = await Endpoint.findOneAndUpdate(
             { slug: req.params.slug },
             {
-                // Canonical chaos subdoc — webhooks.js ka chaos engine isi ko parhta hai
+                // Canonical chaos subdoc — webhook.js ka chaos engine isi ko parhta hai
                 chaos: {
                     enabled: !!chaosEnabled,
                     delayMs: delayMs,
