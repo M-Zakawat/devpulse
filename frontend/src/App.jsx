@@ -1,7 +1,8 @@
-// frontend/src/App.jsx — v8 (Sprint 6.5 — Navy Neon Dashboard)
+// frontend/src/App.jsx — v9.1 (Sprint 6.5 — Navy Neon Dashboard)
 // Dashboard + Chaos + Live Logs + Analytics + Smart Payload + HMAC Secret & SIG badges
-// v8 naya: Navy/Neon-Blue theme (dark blueprint style) + Live stat cards
-//          + SVG Traffic Pulse chart + Status Split donut + left icon rail
+// v9 naya: Analytics view me proper padding (charts screen edge se chipke nahi)
+//          + Total chip fix + Analytics padding — baqi sab v8 jaisa stable
+// v9.1: Test GET + Test POST (signed) dono buttons + autofill fix (email dropdown band)
 // Signed send: SmartPayload.jsx handle karta hai (backend /api/send se)
 // Golden ordering: States → Refs → Functions → Effects → UI
 
@@ -155,8 +156,8 @@ const RailBtn = ({ icon, title, active, onClick }) => (
     onClick={onClick}
     title={title}
     className={`w-10 h-10 rounded-lg text-lg flex items-center justify-center transition ${active
-        ? 'bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-[0_0_14px_rgba(56,189,248,0.25)]'
-        : 'text-slate-500 hover:text-slate-200 border border-transparent hover:bg-[#0d1a36]'
+      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-[0_0_14px_rgba(56,189,248,0.25)]'
+      : 'text-slate-500 hover:text-slate-200 border border-transparent hover:bg-[#0d1a36]'
       }`}
   >
     {icon}
@@ -177,6 +178,7 @@ export default function App() {
   const [chaosDelay, setChaosDelay] = useState(2000);
   const [chaosStatus, setChaosStatus] = useState(500);
   const [chaosMsg, setChaosMsg] = useState('');
+  const [testMsg, setTestMsg] = useState(''); // Test GET/POST ke result messages
   // Sprint 6: secret states — savedSecret = backend pe jo hai, secretInput = editing buffer
   const [secretInput, setSecretInput] = useState('');
   const [savedSecret, setSavedSecret] = useState('');
@@ -294,6 +296,41 @@ export default function App() {
     }
   };
 
+  // Sprint 6.5: Test POST (signed) — /api/send ke through, backend endpoint ke
+  // secret se HMAC sign kar ke bhejta hai (SmartPayload wala flow, ek click me)
+  const testPostSigned = async () => {
+    if (!activeSlug) return;
+    try {
+      const demoPayload = {
+        source: 'devpulse-dashboard',
+        event: 'manual.signed_test',
+        timestamp: new Date().toISOString(),
+        message: 'Signed test — HMAC enforced, secret browser se nahi gaya',
+      };
+      const res = await fetch(`${API}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: activeSlug, payload: demoPayload }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTestMsg(res.status === 404 ? '⚠️ /api/send route nahi mila (404) — server.js me mount line check karo' : `⚠️ Send fail: ${data?.error || res.status}`);
+      } else {
+        const s = data.status;
+        const sigTxt = data.signed ? '🔒 signed' : '🔓 open mode';
+        if (s >= 200 && s < 300) setTestMsg(`✅ Signed POST delivered — Status ${s} (${sigTxt}) — logs me SIG OK dekho`);
+        else if (s === 401) setTestMsg('🔒 Status 401 — SIG REJECTED (secret mismatch)');
+        else if (s === 500) setTestMsg('💥 Status 500 — Chaos hit! (SIG pass ho chuka tha)');
+        else setTestMsg(`📨 Status ${s} — ${sigTxt}`);
+      }
+      setTimeout(() => setTestMsg(''), 5000);
+    } catch (err) {
+      console.error('❌ Signed test fail:', err.message);
+      setTestMsg('❌ Backend tak request nahi pohanchi — server chal raha hai?');
+      setTimeout(() => setTestMsg(''), 4000);
+    }
+  };
+
   // Chaos apply — PUT request (flat + nested dono namings bhejte hain)
   const applyChaos = async () => {
     if (!activeSlug) return;
@@ -331,7 +368,6 @@ export default function App() {
     }
   };
 
-  // Sprint 6: secret save/clear — endpoint ka HMAC mode switch karta hai
   const applySecret = async () => {
     if (!activeSlug) return;
     const secret = secretInput.trim();
@@ -423,8 +459,8 @@ export default function App() {
             <button
               onClick={() => setView('dashboard')}
               className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'dashboard'
-                  ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
               Dashboard
@@ -432,8 +468,8 @@ export default function App() {
             <button
               onClick={() => setView('analytics')}
               className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'analytics'
-                  ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
               📊 Analytics
@@ -457,7 +493,7 @@ export default function App() {
             <div className="w-8 h-px bg-[#16294f] my-1" />
             <RailBtn active={view === 'dashboard'} onClick={() => setView('dashboard')} icon="🏠" title="Dashboard" />
             <RailBtn active={view === 'analytics'} onClick={() => setView('analytics')} icon="📊" title="Analytics" />
-            <div className="mt-auto text-[9px] text-slate-600 font-mono">v8</div>
+            <div className="mt-auto text-[9px] text-slate-600 font-mono">v9.1</div>
           </div>
 
           {/* Sidebar — endpoints */}
@@ -470,6 +506,7 @@ export default function App() {
                   onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && createEndpoint()}
                   placeholder="e.g. Payment Service"
+                  autoComplete="off"
                   className="flex-1 bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm outline-none focus:border-sky-500 placeholder:text-slate-600"
                 />
                 <button
@@ -487,8 +524,8 @@ export default function App() {
                   key={ep.slug}
                   onClick={() => selectEndpoint(ep.slug, ep)}
                   className={`text-left p-3 rounded-lg border transition ${ep.slug === activeSlug
-                      ? 'border-sky-500 bg-sky-500/10 shadow-[0_0_16px_rgba(56,189,248,0.12)]'
-                      : 'border-[#16294f] bg-[#0a142b] hover:border-[#2b4a8f]'
+                    ? 'border-sky-500 bg-sky-500/10 shadow-[0_0_16px_rgba(56,189,248,0.12)]'
+                    : 'border-[#16294f] bg-[#0a142b] hover:border-[#2b4a8f]'
                     }`}
                 >
                   <div className="text-sm font-medium flex items-center gap-2">
@@ -537,12 +574,19 @@ export default function App() {
                     >
                       🧪 Test GET
                     </button>
+                    <button
+                      onClick={testPostSigned}
+                      className="bg-sky-600/25 hover:bg-sky-500/30 border border-sky-500/40 px-3 py-2 rounded-lg text-sm text-sky-200 shrink-0"
+                    >
+                      ⚡ Test POST (signed)
+                    </button>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-2">
                     💡 Provider ko dena ho to ngrok wala public URL use karo: https://TERA-NGROK.ngrok-free.app/hooks/{activeSlug}
                   </div>
                   <div className="text-[10px] text-slate-600 mt-1">
-                    ℹ️ Secret set ho to Test GET 401 dega — GET requests sign nahi hoti, ye bilkul normal hai
+                    ℹ️ Test GET = bina signature → LOCKED mode me 401 proof · Test POST = signed (/api/send) → SIG OK 200 (chaos ON ho to SIG OK + 500)
+                    {testMsg && <div className="mt-2 text-xs text-sky-300">{testMsg}</div>}
                   </div>
                 </div>
 
@@ -551,7 +595,7 @@ export default function App() {
                   <StatCard
                     label="Total Requests"
                     value={total}
-                    chip={`⚡ last ${total}`}
+                    chip="⚡ live via socket"
                     chipClass="bg-sky-500/15 text-sky-400"
                     buckets={allBuckets}
                     stroke="#38bdf8"
@@ -610,8 +654,8 @@ export default function App() {
                     <h3 className="text-sm font-semibold text-white">🔒 Signature Verification (HMAC)</h3>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded ${(savedSecret || '').trim()
-                          ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
-                          : 'bg-[#12244a] text-slate-500 border border-[#1d3260]'
+                        ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
+                        : 'bg-[#12244a] text-slate-500 border border-[#1d3260]'
                         }`}
                     >
                       {(savedSecret || '').trim() ? 'LOCKED' : 'OPEN MODE'}
@@ -623,6 +667,7 @@ export default function App() {
                       value={secretInput}
                       onChange={(e) => setSecretInput(e.target.value)}
                       placeholder="webhook secret (e.g. devpulse-secret-123)"
+                      autoComplete="new-password"
                       className="flex-1 min-w-[220px] bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-sky-500 placeholder:text-slate-600"
                     />
                     <button
@@ -645,8 +690,8 @@ export default function App() {
                     <button
                       onClick={() => setChaosEnabled(!chaosEnabled)}
                       className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${chaosEnabled
-                          ? 'bg-amber-500/20 text-amber-400 border-amber-600/50 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
-                          : 'bg-[#0d1a36] text-slate-400 border-[#1d3260]'
+                        ? 'bg-amber-500/20 text-amber-400 border-amber-600/50 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                        : 'bg-[#0d1a36] text-slate-400 border-[#1d3260]'
                         }`}
                     >
                       {chaosEnabled ? '🌪️ ON' : 'OFF'}
@@ -760,7 +805,7 @@ export default function App() {
 
       {/* ═══ ANALYTICS VIEW ═══ */}
       {view === 'analytics' && (
-        <main className="relative z-10 h-[calc(100vh-57px)] overflow-y-auto">
+        <main className="relative z-10 h-[calc(100vh-57px)] overflow-y-auto p-5">
           <Analytics slug={activeSlug} />
         </main>
       )}
