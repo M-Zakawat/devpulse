@@ -1,0 +1,29 @@
+{
+    "name": "devpulse-cli",
+    "version": "1.0.0",
+    "description": "DevPulse CLI - webhook mocking, signed delivery aur chaos engine, terminal se (Sprint 7)",
+    "main": "index.js",
+    "bin": {
+        "devpulse": "index.js"
+    },
+    "scripts": {
+        "start": "node index.js"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "keywords": [
+        "webhook",
+        "hmac",
+        "chaos-engineering",
+        "developer-tools",
+        "cli",
+        "devpulse",
+        "fyp"
+    ],
+    "author": "Muhammad Zakawat (github.com/M-Zakawat) & Muhammad Usman",
+    "license": "MIT",
+    "dependencies": {
+        "commander": "^12.1.0"
+    }
+}
