@@ -1,8 +1,9 @@
-// frontend/src/App.jsx — v9.1 (Sprint 6.5 — Navy Neon Dashboard)
+// frontend/src/App.jsx — v10 (Sprint 8 — Navy Neon Dashboard)
 // Dashboard + Chaos + Live Logs + Analytics + Smart Payload + HMAC Secret & SIG badges
-// v9 naya: Analytics view me proper padding (charts screen edge se chipke nahi)
-//          + Total chip fix + Analytics padding — baqi sab v8 jaisa stable
-// v9.1: Test GET + Test POST (signed) dono buttons + autofill fix (email dropdown band)
+// v9: Analytics padding + Total chip fix · v9.1: Test GET + Test POST (signed) + autofill fix
+// v10 NAYA (Sprint 8):
+//   1. 🎭 Response Rules panel — custom status/body/delay (2xx success path pe; 401/chaos untouched)
+//   2. ↻ Replay button (X-Ray me) — selected log ka payload wapas signed re-delivery se bhejo
 // Signed send: SmartPayload.jsx handle karta hai (backend /api/send se)
 // Golden ordering: States → Refs → Functions → Effects → UI
 
@@ -183,6 +184,13 @@ export default function App() {
   const [secretInput, setSecretInput] = useState('');
   const [savedSecret, setSavedSecret] = useState('');
   const [secretMsg, setSecretMsg] = useState('');
+  // Sprint 8: Response Rules + Replay states
+  const [rulesMode, setRulesMode] = useState('default'); // 'default' | 'custom'
+  const [rulesStatus, setRulesStatus] = useState(200);
+  const [rulesBody, setRulesBody] = useState('');
+  const [rulesDelay, setRulesDelay] = useState(0);
+  const [rulesMsg, setRulesMsg] = useState('');
+  const [replayMsg, setReplayMsg] = useState('');
 
   // ═══ 2) REFS ═══
   const socketRef = useRef(null);
@@ -244,6 +252,13 @@ export default function App() {
       setChaosDelay(ch.delayMs ?? ch.delay ?? 2000);
       setChaosStatus(ch.forcedStatus ?? ch.errorStatus ?? 500);
     }
+    // Sprint 8: Response Rules panel sync + Replay msg clear
+    setRulesMode(ep?.responseMode === 'custom' ? 'custom' : 'default');
+    setRulesStatus(ep?.responseStatus ?? 200);
+    setRulesBody(ep?.responseBody ?? '');
+    setRulesDelay(ep?.responseDelay ?? 0);
+    setRulesMsg('');
+    setReplayMsg('');
   };
 
   // Naya endpoint banao
@@ -398,6 +413,86 @@ export default function App() {
     }
   };
 
+  // Sprint 8: Response Rules save — PUT /api/rules/:slug
+  const applyRules = async () => {
+    if (!activeSlug) return;
+    const st = Number(rulesStatus) || 200;
+    const dl = Number(rulesDelay) || 0;
+    if (rulesMode === 'custom' && (st < 100 || st > 599)) {
+      setRulesMsg('⚠️ Status code 100–599 ke beech hona chahiye (e.g. 201, 429, 503)');
+      setTimeout(() => setRulesMsg(''), 4000);
+      return;
+    }
+    try {
+      const res = await fetch(`${API}/api/rules/${activeSlug}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          responseMode: rulesMode,
+          responseStatus: st,
+          responseBody: rulesBody,
+          responseDelay: dl,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok !== false) {
+        setRulesMsg(
+          rulesMode === 'custom'
+            ? `✅ Rules saved — ab 2xx response: ${st} (${dl}ms delay) + custom body`
+            : '✅ Default mode — webhook apna natural response bhejega'
+        );
+      } else {
+        setRulesMsg(`⚠️ ${data?.error || `Rules save fail (${res.status}) — /api/rules mount check karo`}`);
+      }
+      setTimeout(() => setRulesMsg(''), 5000);
+    } catch (err) {
+      console.error('❌ Rules save fail:', err.message);
+      setRulesMsg('❌ Backend tak request nahi pohanchi — server chal raha hai?');
+      setTimeout(() => setRulesMsg(''), 4000);
+    }
+  };
+
+  // Sprint 8: Replay — selected log ka payload wapas /api/replay se bhejo
+  // (backend internal taur pe Sprint 6 wale /api/send signed path ko reuse karta hai)
+  const replayLog = async (log) => {
+    if (!log) return;
+    const slug = log.slug || activeSlug;
+    let payload = log.payload ?? log.requestBody ?? log.body ?? null;
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload); } catch { /* string hi rehne do */ }
+    }
+    if (payload === null && !log._id) {
+      setReplayMsg('⚠️ Is log me payload ya _id nahi — replay nahi ho sakta');
+      setTimeout(() => setReplayMsg(''), 4000);
+      return;
+    }
+    setReplayMsg('↻ Replay bhej raha hun...');
+    try {
+      const res = await fetch(`${API}/api/replay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, payload, logId: log._id }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok !== false) {
+        setReplayMsg(`✅ Replay delivered (${res.status}) — neeche naya log aa raha hoga 🎯`);
+      } else if (res.status === 404 && !payload) {
+        setReplayMsg('⚠️ Is log me stored payload nahi mila — replay sirf payload wali deliveries ka hota hai');
+      } else if (res.status === 401) {
+        setReplayMsg('🔒 Replay 401 — SIG REJECTED (secret mismatch)');
+      } else if (res.status === 500) {
+        setReplayMsg('💥 Replay 500 — Chaos hit (SIG OK tha, chaos ne tora)');
+      } else {
+        setReplayMsg(`⚠️ Replay status ${res.status} — ${data?.error || 'backend check karo'}`);
+      }
+      setTimeout(() => setReplayMsg(''), 5000);
+    } catch (err) {
+      console.error('❌ Replay fail:', err.message);
+      setReplayMsg('❌ Backend tak request nahi pohanchi — server chal raha hai?');
+      setTimeout(() => setReplayMsg(''), 4000);
+    }
+  };
+
   // ═══ 4) EFFECTS ═══
 
   // Socket — ek dafa connect, room filter ke sath live logs
@@ -493,7 +588,7 @@ export default function App() {
             <div className="w-8 h-px bg-[#16294f] my-1" />
             <RailBtn active={view === 'dashboard'} onClick={() => setView('dashboard')} icon="🏠" title="Dashboard" />
             <RailBtn active={view === 'analytics'} onClick={() => setView('analytics')} icon="📊" title="Analytics" />
-            <div className="mt-auto text-[9px] text-slate-600 font-mono">v9.1</div>
+            <div className="mt-auto text-[9px] text-slate-600 font-mono">v10</div>
           </div>
 
           {/* Sidebar — endpoints */}
@@ -730,6 +825,68 @@ export default function App() {
                   {chaosMsg && <div className="mt-2 text-xs text-emerald-400">{chaosMsg}</div>}
                 </div>
 
+                {/* Sprint 8 — Response Rules panel */}
+                <div className={`${CARD} p-4`}>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-white">🎭 Response Rules</h3>
+                    <div className="flex gap-1 bg-[#0d1a36] border border-[#1d3260] rounded-lg p-1">
+                      {['default', 'custom'].map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => setRulesMode(m)}
+                          className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${rulesMode === m
+                            ? 'bg-purple-500/25 text-purple-300 border border-purple-500/40'
+                            : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                            }`}
+                        >
+                          {m === 'default' ? 'Default 200' : 'Custom'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {rulesMode === 'custom' ? (
+                    <>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="text-xs text-slate-500">Status</label>
+                        <input
+                          type="number"
+                          value={rulesStatus}
+                          onChange={(e) => setRulesStatus(e.target.value)}
+                          className="w-20 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-purple-500"
+                        />
+                        <label className="text-xs text-slate-500 ml-2">Delay (ms)</label>
+                        <input
+                          type="number"
+                          value={rulesDelay}
+                          onChange={(e) => setRulesDelay(e.target.value)}
+                          className="w-20 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-purple-500"
+                        />
+                        <button
+                          onClick={applyRules}
+                          className="ml-auto bg-purple-600 hover:bg-purple-500 text-white font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(168,85,247,0.25)]"
+                        >
+                          ⚡ Save Rules
+                        </button>
+                      </div>
+                      <textarea
+                        value={rulesBody}
+                        onChange={(e) => setRulesBody(e.target.value)}
+                        rows={3}
+                        placeholder='Response body — JSON ya plain text, e.g. {"accepted": true, "queued": 42}'
+                        className="mt-2 w-full bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-purple-500 placeholder:text-slate-600 resize-y"
+                      />
+                      <div className="mt-2 text-[10px] text-slate-500">
+                        💡 Webhook ke 2xx SUCCESS response ko ye custom status/body/delay milta hai. SIG-fail (401) aur chaos (non-2xx) untouched rehte hain — teeno features ek sath safe compose hote hain.
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-slate-500">
+                      Webhook apna natural response bhej raha hai (handler ka default). Custom mode me status + body + delay tune karo — third-party API behavior simulate karo (e.g. 429 rate-limit, slow 201).
+                    </div>
+                  )}
+                  {rulesMsg && <div className="mt-2 text-xs text-emerald-400">{rulesMsg}</div>}
+                </div>
+
                 {/* Sprint 5 — Smart Payload (ab SIGNED send ke sath) */}
                 <SmartPayload slug={activeSlug} />
 
@@ -785,13 +942,22 @@ export default function App() {
                   <div className={`${CARD} p-4`}>
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-sm font-semibold text-white">🔍 X-Ray View — Full Payload</h3>
-                      <button
-                        onClick={() => setSelectedLog(null)}
-                        className="text-xs text-slate-500 hover:text-slate-300"
-                      >
-                        ✕ Close
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => replayLog(selectedLog)}
+                          className="bg-sky-600/25 hover:bg-sky-500/30 border border-sky-500/40 px-3 py-1 rounded-md text-xs text-sky-200 font-bold"
+                        >
+                          ↻ Replay
+                        </button>
+                        <button
+                          onClick={() => setSelectedLog(null)}
+                          className="text-xs text-slate-500 hover:text-slate-300"
+                        >
+                          ✕ Close
+                        </button>
+                      </div>
                     </div>
+                    {replayMsg && <div className="mb-2 text-xs text-sky-300">{replayMsg}</div>}
                     <div className="bg-[#050b1a] border border-[#16294f] rounded-lg p-3 max-h-80 overflow-auto">
                       <ReactJson src={selectedLog} theme="monokai" collapsed={1} displayDataTypes={false} />
                     </div>

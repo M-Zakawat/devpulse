@@ -1,8 +1,10 @@
 // ============================================================
-// DevPulse - Backend Server (server.js) — v5 SPRINT 6 (FIXED)
-// FIX: /api/send + /api/payload mount lines ab ROUTES section me hain.
-// (Pehle IMPORTS me the — app banne se pehle app.use crash karta hai:
-//  "Cannot access 'app' before initialization". Ye version use karo as-is.)
+// DevPulse - Backend Server (server.js) — v6 SPRINT 8
+// Sprint 8 naya: /api/replay (1-click signed re-delivery)
+//                + /api/rules (Response Rules CRUD)
+//                + /hooks pe responseRules middleware (webhookRoutes se PEHLE)
+// Pichhle fixes intact: app-before-init fix (mounts Routes section me),
+// raw body capture (HMAC), socket.io rooms, MONGO_URI dual naming.
 // Order: Env -> Imports -> App -> Middleware -> Routes -> Socket.io -> DB+Listen
 // ============================================================
 
@@ -28,6 +30,9 @@ const analyticsRoutes = require('./routes/analytics');
 const generateRoutes = require('./routes/generate');
 const sendRoutes = require('./routes/send');       // Sprint 6: signed test sender
 const payloadRoutes = require('./routes/payload'); // Smart payload engine
+const replayRoutes = require('./routes/replay');   // Sprint 8: 1-click replay (signed re-delivery)
+const rulesRoutes = require('./routes/rules');     // Sprint 8: Response Rules CRUD
+const { responseRules } = require('./middleware/responseRules'); // Sprint 8: webhook response wrapper
 
 // ---------- 3) APP BANAO (iske baad hi koi app.use!) ----------
 const app = express(); // <-- app YAHAN paida hota hai
@@ -55,6 +60,9 @@ app.use('/api/analytics', analyticsRoutes);  // analytics ka data
 app.use('/api/generate', generateRoutes);    // purana generate route (pehle se tha)
 app.use('/api/send', sendRoutes);            // Sprint 6: signed send (secret server pe)
 app.use('/api/payload', payloadRoutes);      // Smart payload engine (new)
+app.use('/api/replay', replayRoutes);        // Sprint 8: 1-click replay (logId ya payload)
+app.use('/api/rules', rulesRoutes);          // Sprint 8: Response Rules CRUD
+app.use('/hooks', responseRules);            // Sprint 8: rules wrapper — webhookRoutes se PEHLE (response intercept)
 app.use('/hooks', webhookRoutes);            // webhook receiver (sab methods)
 
 // ---------- 6) SOCKET.IO SETUP ----------

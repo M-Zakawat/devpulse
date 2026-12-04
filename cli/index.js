@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * ============================================================
- *  DevPulse CLI v1.0 — Sprint 7
+ *  DevPulse CLI v1.1 — Sprint 7 + 8
+ *  Sprint 7: init/endpoints/create/send/chaos/logs/events/doctor
+ *  Sprint 8: replay (signed re-delivery) + rules (response rules)
  *  FYP: Muhammad Zakawat + Muhammad Usman | Supervisor: Sir Salman
  *  Repo: github.com/M-Zakawat/devpulse
  *
@@ -462,6 +464,110 @@ program
                 for (const [p, evs] of Object.entries(PROVIDERS)) {
                     console.log('  ' + ui.cyan(p.padEnd(10)) + ui.gray(evs.join(', ')));
                 }
+            }
+        })
+    );
+
+/* ---------------- devpulse replay (Sprint 8) ---------------- */
+
+program
+    .command('replay <slug>')
+    .description('Delivery dobara bhejo — naya payload, ya --log <id> se EXACT stored-payload replay')
+    .option('-p, --provider <name>', 'github | stripe | shopify (naya payload ke liye)', 'github')
+    .option('-e, --event <name>', 'event name', 'push')
+    .option('--log <id>', 'asli replay — us logId ka stored payload wapas bhejo')
+    .option('--json', 'poora payload print karo')
+    .action(
+        run(async (slug, opts) => {
+            ui.banner();
+            const body = { slug };
+            if (opts.log) {
+                body.logId = opts.log;
+                ui.info(`EXACT replay — log ${opts.log} ka stored payload (byte-perfect)`);
+            } else {
+                let payload = null;
+                const stop = ui.spinner(`generating ${opts.provider}/${opts.event} payload`);
+                try {
+                    const r = await api.req('/api/payload/generate', {
+                        method: 'POST',
+                        body: { provider: opts.provider, event: opts.event },
+                    });
+                    if (r.status === 200 && r.data) payload = r.data && r.data.payload ? r.data.payload : r.data;
+                } catch {
+                    // fallback neeche
+                }
+                if (!payload) payload = localPayload(opts.provider, opts.event);
+                stop();
+                body.payload = payload;
+                ui.ok(`Payload ready (${opts.provider}/${opts.event})`);
+                if (opts.json) console.log(ui.gray(JSON.stringify(payload, null, 2)));
+            }
+
+            const stop2 = ui.spinner(`replay → ${slug}`);
+            let r2;
+            try {
+                r2 = await api.req('/api/replay', { method: 'POST', body });
+            } finally {
+                stop2();
+            }
+            console.log();
+            if (r2.status === 200) {
+                ui.ok('REPLAY DELIVERED (signed re-delivery) — Analytics/CLI logs me naya entry dekho');
+            } else if (r2.status === 401) {
+                ui.err('REPLAY 401 — SIG REJECTED (secret mismatch)');
+            } else if (r2.status === 500) {
+                ui.warn('REPLAY 500 — Chaos hit (SIG OK tha) — ye FEATURE hai');
+            } else {
+                ui.warn(`Status ${r2.status} — ${JSON.stringify(r2.data || {}).slice(0, 300)}`);
+                console.log('  ' + ui.gray('logs me payload stored hota hai tabhi --log replay chalega'));
+            }
+        })
+    );
+
+/* ---------------- devpulse rules (Sprint 8) ---------------- */
+
+program
+    .command('rules <slug>')
+    .description('Response Rules — webhook ka custom status/body/delay set karo')
+    .option('--show', 'current rules dekho')
+    .option('--custom', 'custom mode ON')
+    .option('--default', 'default mode (natural response)')
+    .option('--status <code>', 'custom status code (100-599)', (v) => parseInt(v, 10))
+    .option('--body <json>', 'custom response body (JSON ya plain text)')
+    .option('--delay <ms>', 'delay milliseconds (0-60000)', (v) => parseInt(v, 10))
+    .action(
+        run(async (slug, opts) => {
+            ui.banner();
+            const nothingSet = !opts.custom && !opts.default && opts.status === undefined && opts.body === undefined && opts.delay === undefined;
+            if (opts.show || nothingSet) {
+                const r = await api.req(`/api/rules/${encodeURIComponent(slug)}`);
+                if (r.status === 200 && r.data && r.data.rule) {
+                    ui.ok(`Rules — ${slug}`);
+                    ui.kv('Mode', r.data.rule.responseMode || 'default', ui.cyan);
+                    ui.kv('Status', String(r.data.rule.responseStatus ?? 200));
+                    ui.kv('Delay', String(r.data.rule.responseDelay ?? 0) + 'ms');
+                    ui.kv('Body', r.data.rule.responseBody ? cut(r.data.rule.responseBody, 40) : '(natural)');
+                } else {
+                    ui.warn(`Rules GET ${r.status} — ${JSON.stringify(r.data || {}).slice(0, 200)}`);
+                }
+                if (nothingSet) return;
+            }
+
+            const mode = opts.custom ? 'custom' : opts.default ? 'default' : undefined;
+            const body = {};
+            if (mode) body.responseMode = mode;
+            if (opts.status !== undefined) body.responseStatus = opts.status;
+            if (opts.body !== undefined) body.responseBody = opts.body;
+            if (opts.delay !== undefined) body.responseDelay = opts.delay;
+            if (Object.keys(body).length === 0) {
+                return ui.die('Kuch change nahi bheja.', ['--custom --status 201 --body "{\"ok\":true}" --delay 100', '--default', '--show']);
+            }
+            const r = await api.req(`/api/rules/${encodeURIComponent(slug)}`, { method: 'PUT', body });
+            if (r.status === 200 && r.data && r.data.ok !== false) {
+                ui.ok(`Rules saved (${body.responseMode || 'update'}) via PUT /api/rules/${slug}`);
+                console.log('  ' + ui.gray(`Test: devpulse send ${slug} -e push  →  custom response dekho`));
+            } else {
+                ui.warn(`Rules save fail (${r.status}) — ${JSON.stringify(r.data || {}).slice(0, 250)}`);
             }
         })
     );
