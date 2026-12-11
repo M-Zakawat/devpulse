@@ -1,8 +1,11 @@
 // ============================================================
-// DevPulse - Backend Server (server.js) — v6 SPRINT 8
-// Sprint 8 naya: /api/replay (1-click signed re-delivery)
-//                + /api/rules (Response Rules CRUD)
-//                + /hooks pe responseRules middleware (webhookRoutes se PEHLE)
+// DevPulse - Backend Server (server.js) — v8 SPRINT 10 (FORWARDING)
+// Sprint 10 naya: /api/destination (destination URL set/get)
+//                 + /hooks pe forwarder (GATEWAY MODEL — accepted delivery
+//                   user ke APNE server pe HMAC-signed forward hoti hai,
+//                   result log pe record + socket live badge)
+// Sprint 9 intact: CORS_ORIGIN env + trust proxy (deploy-ready)
+// Sprint 8 intact: /api/replay + /api/rules + /hooks responseRules wrapper
 // Pichhle fixes intact: app-before-init fix (mounts Routes section me),
 // raw body capture (HMAC), socket.io rooms, MONGO_URI dual naming.
 // Order: Env -> Imports -> App -> Middleware -> Routes -> Socket.io -> DB+Listen
@@ -32,13 +35,27 @@ const sendRoutes = require('./routes/send');       // Sprint 6: signed test send
 const payloadRoutes = require('./routes/payload'); // Smart payload engine
 const replayRoutes = require('./routes/replay');   // Sprint 8: 1-click replay (signed re-delivery)
 const rulesRoutes = require('./routes/rules');     // Sprint 8: Response Rules CRUD
+const destinationRoutes = require('./routes/destination'); // Sprint 10: destination URL set/get
 const { responseRules } = require('./middleware/responseRules'); // Sprint 8: webhook response wrapper
+const { forwarder } = require('./middleware/forwarder'); // Sprint 10: forwarding engine (gateway model)
 
 // ---------- 3) APP BANAO (iske baad hi koi app.use!) ----------
 const app = express(); // <-- app YAHAN paida hota hai
 
 // ---------- 4) MIDDLEWARE ----------
-app.use(cors({ origin: '*' })); // dev ke liye open CORS
+// Sprint 9: CORS ab env se — CORS_ORIGIN=https://devpulse.vercel.app
+// (comma se multiple origins: "https://a.vercel.app,https://b.vercel.app")
+// '*' fallback = dev ke liye open. Production me specific origin = best practice.
+const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
+const corsOrigins = CORS_ORIGIN.includes(',')
+    ? CORS_ORIGIN.split(',').map((s) => s.trim())
+    : CORS_ORIGIN;
+
+app.use(cors({ origin: corsOrigins }));
+
+// Sprint 9: Render / reverse-proxy ke peeche chalte waqt sahi client IP
+// (req.ip proxy ke IP ki jagah real client dega — logs/analytics ke liye)
+app.set('trust proxy', 1);
 
 // Sprint 6: raw body capture - HMAC signature RAW bytes pe banta hai,
 // parsed/re-stringified JSON pe nahi (key order badal jata hai).
@@ -62,7 +79,9 @@ app.use('/api/send', sendRoutes);            // Sprint 6: signed send (secret se
 app.use('/api/payload', payloadRoutes);      // Smart payload engine (new)
 app.use('/api/replay', replayRoutes);        // Sprint 8: 1-click replay (logId ya payload)
 app.use('/api/rules', rulesRoutes);          // Sprint 8: Response Rules CRUD
+app.use('/api/destination', destinationRoutes); // Sprint 10: destination URL set/clear
 app.use('/hooks', responseRules);            // Sprint 8: rules wrapper — webhookRoutes se PEHLE (response intercept)
+app.use('/hooks', forwarder);                // Sprint 10: gateway forwarder — webhookRoutes se PEHLE (accepted delivery destination pe)
 app.use('/hooks', webhookRoutes);            // webhook receiver (sab methods)
 
 // ---------- 6) SOCKET.IO SETUP ----------
@@ -70,7 +89,7 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
     cors: {
-        origin: '*',
+        origin: corsOrigins, // Sprint 9: CORS_ORIGIN env se (frontend ka origin)
         methods: ['GET', 'POST'],
     },
 });
@@ -111,7 +130,7 @@ mongoose
     .then(() => {
         console.log('✅ Database connected successfully');
         server.listen(PORT, () => {
-            console.log(`🔥 DevPulse backend chal gaya: http://localhost:${PORT}`);
+            console.log(`🔥 DevPulse backend chal gaya: port ${PORT} (deployed ya local — PORT env se aata hai)`);
         });
     })
     .catch((err) => {

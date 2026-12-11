@@ -30,6 +30,7 @@ const webhookLogSchema = new mongoose.Schema({
     // verified | no-secret-set | missing-signature-header | raw-body-missing | signature-mismatch
     sigReason: { type: String, default: '' },
     // TTL INDEX: 86400 sec = 24 ghante baad Mongo khud delete karega
+    forward: { type: mongoose.Schema.Types.Mixed },
     createdAt: {
         type: Date,
         default: Date.now,

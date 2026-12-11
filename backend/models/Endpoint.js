@@ -23,6 +23,7 @@ const endpointSchema = new mongoose.Schema(
         responseStatus: { type: Number, default: 200 },
         responseBody: { type: String, default: '' },
         responseDelay: { type: Number, default: 0 },
+        destinationUrl: { type: String, default: '' },
         // Sprint 6: webhook secret - GitHub isi se payload ko
         // HMAC-SHA256 me sign karta hai (X-Hub-Signature-256 header)
         // Khali '' = open mode (verification skip)
@@ -39,5 +40,6 @@ const endpointSchema = new mongoose.Schema(
     },
     { timestamps: true }
 );
+
 
 module.exports = mongoose.model('Endpoint', endpointSchema);

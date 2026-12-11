@@ -171,8 +171,9 @@ program
 program
     .command('create <name>')
     .description('Naya endpoint banao (name se slug + secret milta hai)')
+    .option('--dest <url>', 'destination forwarding URL (Sprint 10: delivery aapke server pe)')
     .action(
-        run(async (name) => {
+        run(async (name, opts) => {
             ui.banner();
             const stop = ui.spinner(`creating '${name}'`);
             let r;
@@ -201,6 +202,23 @@ program
             console.log('  ' + ui.cyan(`${api.base()}/hooks/${slug}`));
             console.log('  ' + ui.gray('GitHub/Stripe ke liye tunnel wala version:'));
             console.log('  ' + ui.cyan(`https://<tunnel-domain>/hooks/${slug}`));
+
+            // Sprint 10: destination forwarding turant set karo
+            if (opts.dest) {
+                try {
+                    const rd = await api.req(`/api/destination/${encodeURIComponent(slug)}`, {
+                        method: 'PUT',
+                        body: { destinationUrl: opts.dest },
+                    });
+                    if (rd.status === 200 && rd.data && rd.data.ok !== false) {
+                        ui.ok(`Forwarding ON → ${opts.dest}`);
+                    } else {
+                        ui.warn(`Destination save fail (${rd.status}) — baad me: devpulse dest ${slug} ${opts.dest}`);
+                    }
+                } catch (e) {
+                    ui.warn(`Destination save fail: ${e.message}`);
+                }
+            }
         })
     );
 
@@ -389,6 +407,12 @@ program
                     ui.statusColor(l.statusCode ?? l.status ?? '?'),
                     l.sigValid === undefined ? String(l.sig ?? '?') : l.sigValid ? ui.green('OK') : ui.red('FAIL'),
                     l.chaosApplied ? ui.yellow('hit') : ui.gray('-'),
+                    // Sprint 10: destination forwarding ka result (➡ badge wali cheez)
+                    l.forward
+                        ? l.forward.ok
+                            ? ui.cyan('→' + (l.forward.status || 'ok'))
+                            : ui.red('→fail')
+                        : ui.gray('-'),
                     cut(String(l.eventType || l.provider || l.source || ''), 14),
                 ]);
                 if (opts.watch) process.stdout.write('\x1b[2J\x1b[H');
@@ -397,7 +421,7 @@ program
                 if (!rows.length) {
                     ui.warn('Abhi koi delivery nahi. Bhejo: devpulse send ' + slug);
                 } else {
-                    ui.table(['TIME', 'METHOD', 'STATUS', 'SIG', 'CHAOS', 'SOURCE'], rows);
+                    ui.table(['TIME', 'METHOD', 'STATUS', 'SIG', 'CHAOS', 'FWD', 'SOURCE'], rows);
                 }
             };
 
@@ -568,6 +592,70 @@ program
                 console.log('  ' + ui.gray(`Test: devpulse send ${slug} -e push  →  custom response dekho`));
             } else {
                 ui.warn(`Rules save fail (${r.status}) — ${JSON.stringify(r.data || {}).slice(0, 250)}`);
+            }
+        })
+    );
+
+/* ---------------- devpulse dest (Sprint 10: gateway forwarding) ---------------- */
+
+program
+    .command('dest <slug> [url]')
+    .description('Destination forwarding URL — set/dekho/clear. DevPulse delivery AAPKE server pe forward karta hai')
+    .option('--clear', 'forwarding off karo')
+    .action(
+        run(async (slug, url, opts) => {
+            ui.banner();
+            if (opts.clear) url = '';
+
+            // URL na diya — sirf current status dekho
+            if (url === undefined) {
+                const r = await api.req(`/api/destination/${encodeURIComponent(slug)}`);
+                const d = r.data || {};
+                if (r.status === 200 && d.ok !== false) {
+                    ui.kv('Slug', slug, ui.cyan);
+                    ui.kv(
+                        'Destination',
+                        d.destinationUrl ? d.destinationUrl : '(off — delivery sirf DevPulse sandbox pe)',
+                        d.destinationUrl ? ui.cyan : ui.gray
+                    );
+                    console.log('  ' + ui.gray('Set karo: devpulse dest <slug> https://apna-server.ngrok.app/webhooks'));
+                    console.log('  ' + ui.gray('Off karo:  devpulse dest <slug> --clear'));
+                } else {
+                    ui.warn(`Destination route fail (${r.status}) — ${JSON.stringify(d).slice(0, 200)}`);
+                    console.log('  ' + ui.gray('server.js me /api/destination mounted hai? (v8 check karo)'));
+                }
+                return;
+            }
+
+            // Validation
+            if (url && !/^https?:\/\//i.test(url)) {
+                return ui.die('URL http:// ya https:// se shuru hona chahiye.', [
+                    'devpulse dest <slug> https://apna-server.ngrok.app/webhooks',
+                    'off karo: devpulse dest <slug> --clear',
+                ]);
+            }
+
+            const stop = ui.spinner(url ? `saving destination → ${url}` : 'clearing destination');
+            let r2;
+            try {
+                r2 = await api.req(`/api/destination/${encodeURIComponent(slug)}`, {
+                    method: 'PUT',
+                    body: { destinationUrl: url },
+                });
+            } finally {
+                stop();
+            }
+            console.log();
+            if (r2.status === 200 && r2.data && r2.data.ok !== false) {
+                if (url) {
+                    ui.ok(`Forwarding ON → ${url}`);
+                    console.log('  ' + ui.gray('Ab har ACCEPTED (2xx) delivery aapke server pe HMAC-signed forward hogi'));
+                    console.log('  ' + ui.gray('Test: devpulse send ' + slug + ' -p stripe -e invoice.paid  →  dashboard pe ➡ FWD badge'));
+                } else {
+                    ui.ok('Forwarding OFF — delivery sirf DevPulse sandbox pe rahegi');
+                }
+            } else {
+                ui.warn(`Destination save fail (${r2.status}) — ${JSON.stringify(r2.data || {}).slice(0, 250)}`);
             }
         })
     );

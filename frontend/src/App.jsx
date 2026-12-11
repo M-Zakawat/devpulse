@@ -1,9 +1,10 @@
-// frontend/src/App.jsx — v10 (Sprint 8 — Navy Neon Dashboard)
+// frontend/src / App.jsx — v10(Sprint 8 — Navy Neon Dashboard)
 // Dashboard + Chaos + Live Logs + Analytics + Smart Payload + HMAC Secret & SIG badges
 // v9: Analytics padding + Total chip fix · v9.1: Test GET + Test POST (signed) + autofill fix
 // v10 NAYA (Sprint 8):
 //   1. 🎭 Response Rules panel — custom status/body/delay (2xx success path pe; 401/chaos untouched)
 //   2. ↻ Replay button (X-Ray me) — selected log ka payload wapas signed re-delivery se bhejo
+//   3. ➡ Destination forwarding (Sprint 10) — delivery user ke APNE server pe (gateway model)
 // Signed send: SmartPayload.jsx handle karta hai (backend /api/send se)
 // Golden ordering: States → Refs → Functions → Effects → UI
 
@@ -13,7 +14,9 @@ import ReactJson from '@microlink/react-json-view';
 import Analytics from './Analytics';
 import SmartPayload from './SmartPayload';
 
-const API = 'http://localhost:5000';
+// Sprint 9: API base env se aata hai (Vercel pe VITE_API_URL set hota hai)
+// fallback localhost:5000 — local dev bilkul untouched
+const API = import.meta.env?.VITE_API_URL || 'http://localhost:5000';
 
 // ── UI helpers (component ke bahar — har render pe dubara na banein) ──
 const METHOD_CLASS = {
@@ -184,6 +187,9 @@ export default function App() {
   const [secretInput, setSecretInput] = useState('');
   const [savedSecret, setSavedSecret] = useState('');
   const [secretMsg, setSecretMsg] = useState('');
+  // Sprint 10: Destination forwarding (gateway model — user ke apne server pe)
+  const [destUrl, setDestUrl] = useState('');
+  const [destMsg, setDestMsg] = useState('');
   // Sprint 8: Response Rules + Replay states
   const [rulesMode, setRulesMode] = useState('default'); // 'default' | 'custom'
   const [rulesStatus, setRulesStatus] = useState(200);
@@ -259,6 +265,17 @@ export default function App() {
     setRulesDelay(ep?.responseDelay ?? 0);
     setRulesMsg('');
     setReplayMsg('');
+    // Sprint 10: Destination panel sync (optimistic, phir API se confirm)
+    setDestUrl(ep?.destinationUrl || '');
+    setDestMsg('');
+    fetch(`${API}/api/destination/${encodeURIComponent(slug)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.ok !== false && typeof d.destinationUrl === 'string') setDestUrl(d.destinationUrl);
+      })
+      .catch(() => {
+        /* route na mile to optimistic value hi rahegi */
+      });
   };
 
   // Naya endpoint banao
@@ -413,6 +430,40 @@ export default function App() {
     }
   };
 
+  // Sprint 10: Destination forwarding set/clear — PUT /api/destination/:slug
+  const applyDest = async (value) => {
+    if (!activeSlug) return;
+    const url = (value === undefined ? destUrl : value).trim();
+    if (url && !/^https?:\/\//i.test(url)) {
+      setDestMsg('⚠️ URL http:// ya https:// se shuru hona chahiye');
+      setTimeout(() => setDestMsg(''), 4000);
+      return;
+    }
+    try {
+      const res = await fetch(`${API}/api/destination/${activeSlug}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: url }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok !== false) {
+        setDestUrl(data?.destinationUrl ?? url);
+        setDestMsg(
+          url
+            ? `✅ Forwarding ON — ab accepted deliveries ${url} pe jayengi (log pe ➡ FWD badge dekho)`
+            : '✅ Forwarding OFF — delivery sirf DevPulse sandbox pe rahegi'
+        );
+      } else {
+        setDestMsg(`⚠️ ${data?.error || `Destination save fail (${res.status}) — /api/destination mount check karo`}`);
+      }
+      setTimeout(() => setDestMsg(''), 5000);
+    } catch (err) {
+      console.error('❌ Destination fail:', err.message);
+      setDestMsg('❌ Backend tak request nahi pohanchi — server chal raha hai?');
+      setTimeout(() => setDestMsg(''), 4000);
+    }
+  };
+
   // Sprint 8: Response Rules save — PUT /api/rules/:slug
   const applyRules = async () => {
     if (!activeSlug) return;
@@ -504,6 +555,11 @@ export default function App() {
     socket.on('new-webhook', (log) => {
       if (log.slug && log.slug !== activeSlugRef.current) return;
       setLogs((prev) => [log, ...prev]);
+    });
+    // Sprint 10: forward result aate hi usi log ko live patch karo (➡ badge)
+    socket.on('log-forward', (upd) => {
+      if (!upd || !upd.logId) return;
+      setLogs((prev) => prev.map((l) => (l._id === upd.logId ? { ...l, forward: upd.forward } : l)));
     });
     return () => socket.disconnect();
   }, []);
@@ -778,6 +834,43 @@ export default function App() {
                   {secretMsg && <div className="mt-2 text-xs text-emerald-400">{secretMsg}</div>}
                 </div>
 
+                {/* Sprint 10: Destination forwarding panel (gateway model) */}
+                <div className={`${CARD} p-4`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-sm font-semibold text-white">➡ Destination Server (Forwarding)</h3>
+                    {destUrl && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">FORWARDING ON</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      value={destUrl}
+                      onChange={(e) => setDestUrl(e.target.value)}
+                      placeholder="apne server ka URL (e.g. https://user-app.ngrok.app/webhooks)"
+                      className="flex-1 min-w-[220px] bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-sky-500 placeholder:text-slate-600"
+                    />
+                    <button
+                      onClick={() => applyDest()}
+                      className="bg-cyan-600 hover:bg-cyan-500 text-white font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.3)]"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={() => {
+                        setDestUrl('');
+                        applyDest('');
+                      }}
+                      className="border border-[#1d3260] text-slate-400 hover:text-slate-200 px-3 py-2 rounded-lg text-xs shrink-0"
+                    >
+                      Off
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-2">
+                    Gateway model: DevPulse delivery RECEIVE kar ke AAPKE server pe HMAC-signed forward karta hai (10s timeout). Log pe ➡ FWD badge = destination ka result (handled ya nahi). Khali kar ke Save = forwarding off. Sirf 2xx accepted deliveries forward hoti hain — 401/chaos wali destination tak nahi jati.
+                  </div>
+                  {destMsg && <div className="mt-2 text-xs text-cyan-300">{destMsg}</div>}
+                </div>
+
                 {/* Chaos panel */}
                 <div className={`${CARD} p-4`}>
                   <div className="flex items-center justify-between mb-3">
@@ -920,6 +1013,14 @@ export default function App() {
                         )}
                         {log.sigValid === true && log.sigReason === 'verified' && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">SIG OK</span>
+                        )}
+                        {log.forward && (
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${log.forward.ok ? 'bg-cyan-500/15 text-cyan-300' : 'bg-red-500/15 text-red-400'
+                              }`}
+                          >
+                            ➡ {log.forward.ok ? `FWD ${log.forward.status}` : 'FWD FAIL'}
+                          </span>
                         )}
                         <span className={`text-xs font-bold px-2 py-0.5 rounded ${statusColor(log.statusCode)}`}>
                           {log.statusCode}
