@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
  * ============================================================
- *  DevPulse CLI v1.1 — Sprint 7 + 8
+ *  DevPulse CLI v1.2 — Sprint 7 + 8 + 10 + 11
  *  Sprint 7: init/endpoints/create/send/chaos/logs/events/doctor
  *  Sprint 8: replay (signed re-delivery) + rules (response rules)
+ *  Sprint 10: dest (destination forwarding — gateway model)
+ *  Sprint 11: login/register/whoami/logout (JWT auth — token config me)
  *  FYP: Muhammad Zakawat + Muhammad Usman | Supervisor: Sir Salman
  *  Repo: github.com/M-Zakawat/devpulse
  *
@@ -18,6 +20,7 @@
  * ============================================================
  */
 const { program } = require('commander');
+const readline = require('readline/promises'); // Sprint 11: interactive login prompt
 const ui = require('./lib/ui');
 const { load, save, FILE } = require('./lib/config');
 const api = require('./lib/api');
@@ -660,6 +663,102 @@ program
         })
     );
 
+/* ---------------- devpulse login / register / whoami / logout (Sprint 11) ---------------- */
+
+// Interactive prompt — flags na mile to terminal pe poochh lo
+async function ask(q) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const ans = await rl.question(q);
+    rl.close();
+    return ans.trim();
+}
+
+// login + register dono ka shared flow (backend /api/auth/:mode)
+async function authFlow(mode, opts) {
+    ui.banner();
+    const email = String(opts.email || '').trim() || (await ask('Email: '));
+    const password = String(opts.password || '') || (await ask('Password: '));
+    if (!email || !password) {
+        return ui.die('Email aur password dono chahiye.', [
+            'flags se: devpulse ' + mode + ' -e <email> -p <password>',
+        ]);
+    }
+    const stop = ui.spinner(mode === 'login' ? 'login ho raha hai…' : 'account ban raha hai…');
+    let r;
+    try {
+        r = await api.req('/api/auth/' + mode, {
+            method: 'POST',
+            body: { email, password, name: opts.name || '' },
+        });
+    } finally {
+        stop();
+    }
+    const d = r.data || {};
+    if (r.status === 200 && d.ok && d.token) {
+        // token ~/.devpulse-cli.json me — agle se har CLI request pe Bearer header
+        save({ token: d.token, email: (d.user && d.user.email) || email });
+        ui.ok(mode === 'login' ? 'Login ho gaya!' : 'Account ban gaya + login ho gaya!');
+        ui.kv('User', (d.user && d.user.email) || email, ui.cyan);
+        console.log('  ' + ui.gray('Token ~/.devpulse-cli.json me save hua (7 din valid)'));
+        console.log('  ' + ui.gray('Ab endpoints/create/dest/rules sab commands teri identity se chalenge'));
+    } else {
+        const errMsg = typeof d.error === 'string' ? d.error : JSON.stringify(d).slice(0, 200);
+        ui.warn(`${mode} fail (${r.status}) — ${errMsg}`);
+        console.log('  ' + ui.gray('Naya account? devpulse register -e <email> -p <password>'));
+    }
+}
+
+program
+    .command('login')
+    .description('DevPulse me login — token save hota hai, phir sab commands usi identity se')
+    .option('-e, --email <email>', 'account email')
+    .option('-p, --password <password>', 'account password')
+    .action(run(async (opts) => authFlow('login', opts)));
+
+program
+    .command('register')
+    .description('Naya DevPulse account banao (email + password 6+ characters)')
+    .option('-e, --email <email>', 'email')
+    .option('-p, --password <password>', 'password (6+ characters)')
+    .option('-n, --name <name>', 'naam (optional)')
+    .action(run(async (opts) => authFlow('register', opts)));
+
+program
+    .command('whoami')
+    .description('Current login user dekho (token /api/auth/me se verify hota hai)')
+    .action(
+        run(async () => {
+            const cfg = load();
+            if (!cfg.token) {
+                return ui.die('Login nahi hai — token config me nahi.', [
+                    'devpulse login -e <email> -p <password>',
+                ]);
+            }
+            const r = await api.req('/api/auth/me');
+            const d = r.data || {};
+            if (r.status === 200 && d.ok) {
+                ui.banner();
+                ui.kv('Email', (d.user && d.user.email) || '—', ui.cyan);
+                ui.kv('Naam', (d.user && d.user.name) || '—');
+                ui.kv('Joined', d.user && d.user.createdAt ? String(d.user.createdAt).slice(0, 10) : '—');
+                ui.kv('Backend', api.base(), ui.gray);
+            } else {
+                ui.warn(`Token kaam nahi kar raha (${r.status}) — dubara login karo:`);
+                console.log('  ' + ui.gray('devpulse login -e <email> -p <password>'));
+            }
+        })
+    );
+
+program
+    .command('logout')
+    .description('CLI logout — token delete (backend ka account kuch nahi hota)')
+    .action(
+        run(async () => {
+            save({ token: '', email: '' });
+            ui.ok('Logout ho gaya — token delete ho gaya.');
+        })
+    );
+
 /* ---------------- devpulse doctor ---------------- */
 
 program
@@ -669,7 +768,7 @@ program
         run(async () => {
             ui.banner();
             let pass = 0;
-            const total = 6;
+            const total = 7; // Config + Backend + Payload + Send + Endpoints + Events + Auth (Sprint 11)
             const check = (name, good, note) => {
                 if (good) {
                     pass++;
@@ -757,6 +856,27 @@ program
                 }
             }
             check('Events list (/api/payload/events)', evok);
+
+            // 6) Sprint 11: auth mounted? (401 bhi chalega — matlab route EXIST karta hai)
+            let authOk = false;
+            let authNote = 'backend band hai (upar wali line dekho)';
+            if (up) {
+                try {
+                    const r = await api.req('/api/auth/me');
+                    if (r.status === 200) {
+                        authOk = true;
+                        authNote = 'mounted + logged in (' + ((r.data || {}).user || {}).email + ')';
+                    } else if (r.status === 401) {
+                        authOk = true;
+                        authNote = 'mounted — login nahi hai (devpulse login)';
+                    } else {
+                        authNote = `status ${r.status} — /api/auth mount check karo (server.js v9)`;
+                    }
+                } catch (e) {
+                    authNote = e.friendly || e.message;
+                }
+            }
+            check('Auth (/api/auth/me)', authOk, authNote);
 
             console.log();
             if (pass === total) {

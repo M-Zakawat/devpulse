@@ -1,9 +1,10 @@
 // ============================================================
-// DevPulse - Backend Server (server.js) — v8 SPRINT 10 (FORWARDING)
-// Sprint 10 naya: /api/destination (destination URL set/get)
-//                 + /hooks pe forwarder (GATEWAY MODEL — accepted delivery
-//                   user ke APNE server pe HMAC-signed forward hoti hai,
-//                   result log pe record + socket live badge)
+// DevPulse - Backend Server (server.js) — v10 SPRINT 11b (TENANT ISOLATION)
+// Sprint 11b naya: tenantOwn middleware — har user sirf APNE endpoints
+//                 (list filter + create stamp + slug guard 404)
+// Sprint 11 intact: /api/auth (register/login/me) + requireAuth JWT guards
+// Sprint 10 intact: /api/destination + /hooks forwarder (GATEWAY MODEL —
+//                   accepted delivery user ke APNE server pe HMAC-signed forward)
 // Sprint 9 intact: CORS_ORIGIN env + trust proxy (deploy-ready)
 // Sprint 8 intact: /api/replay + /api/rules + /hooks responseRules wrapper
 // Pichhle fixes intact: app-before-init fix (mounts Routes section me),
@@ -36,6 +37,9 @@ const payloadRoutes = require('./routes/payload'); // Smart payload engine
 const replayRoutes = require('./routes/replay');   // Sprint 8: 1-click replay (signed re-delivery)
 const rulesRoutes = require('./routes/rules');     // Sprint 8: Response Rules CRUD
 const destinationRoutes = require('./routes/destination'); // Sprint 10: destination URL set/get
+const authRoutes = require('./routes/auth');               // Sprint 11: register/login/me
+const { requireAuth } = require('./middleware/auth');      // Sprint 11: JWT Bearer guard
+const { tenantOwn } = require('./middleware/tenant');      // Sprint 11b: ownership (har user apne endpoints)
 const { responseRules } = require('./middleware/responseRules'); // Sprint 8: webhook response wrapper
 const { forwarder } = require('./middleware/forwarder'); // Sprint 10: forwarding engine (gateway model)
 
@@ -72,8 +76,20 @@ app.get('/', (req, res) => {
     res.json({ status: 'ok', message: '⚡ DevPulse API chal rahi hai!' });
 });
 
+// Sprint 11: AUTH — register/login sab ke liye OPEN, baqi user assets
+// login ke BAAD hi (JWT Bearer token zaroori). Order ka rule: guard PEHLE,
+// route BAAD me (Express upar se neeche chalta hai).
+app.use('/api/auth', authRoutes);            // Sprint 11: register/login/me (OPEN)
+app.use('/api/endpoints', requireAuth);      // Sprint 11: endpoint CRUD/logs/chaos protected
+app.use('/api/endpoints', tenantOwn);        // Sprint 11b: list filter + create stamp + slug guard
+app.use('/api/destination', requireAuth);    // Sprint 11: forwarding settings protected
+app.use('/api/destination', tenantOwn);      // Sprint 11b: dusre ka slug touch nahi (404)
+app.use('/api/rules', requireAuth);          // Sprint 11: response rules protected
+app.use('/api/rules', tenantOwn);            // Sprint 11b: dusre ka slug touch nahi (404)
+app.use('/api/replay', requireAuth);         // Sprint 11: replay protected
+
 app.use('/api/endpoints', endpointRoutes);   // endpoint CRUD + logs + chaos + secret
-app.use('/api/analytics', analyticsRoutes);  // analytics ka data
+app.use('/api/analytics', analyticsRoutes);  // analytics ka data (open — demo views ke liye)
 app.use('/api/generate', generateRoutes);    // purana generate route (pehle se tha)
 app.use('/api/send', sendRoutes);            // Sprint 6: signed send (secret server pe)
 app.use('/api/payload', payloadRoutes);      // Smart payload engine (new)

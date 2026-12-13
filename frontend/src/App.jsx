@@ -1,10 +1,11 @@
-// frontend/src / App.jsx — v10(Sprint 8 — Navy Neon Dashboard)
+// frontend/src / App.jsx — v12(Sprint 11b — TENANT ISOLATION + GLASSMORPHISM)
 // Dashboard + Chaos + Live Logs + Analytics + Smart Payload + HMAC Secret & SIG badges
-// v9: Analytics padding + Total chip fix · v9.1: Test GET + Test POST (signed) + autofill fix
-// v10 NAYA (Sprint 8):
-//   1. 🎭 Response Rules panel — custom status/body/delay (2xx success path pe; 401/chaos untouched)
-//   2. ↻ Replay button (X-Ray me) — selected log ka payload wapas signed re-delivery se bhejo
-//   3. ➡ Destination forwarding (Sprint 10) — delivery user ke APNE server pe (gateway model)
+// v11 (Sprint 11): AuthPage JWT login · authFetch token header · header Logout
+// v12 NAYA (Sprint 11b):
+//   1. GLASSMORPHISM theme — frosted glass cards, grey/white/black monochrome
+//   2. AuthPage v2 — register me extra detail (Naam + Confirm Password)
+//   3. Signup ke baad DIRECT dashboard nahi — Login page pe wapas (user ki requirement)
+//   4. Dashboard ab TENANT-scoped: sirf apne khud ke endpoints (backend tenant.js)
 // Signed send: SmartPayload.jsx handle karta hai (backend /api/send se)
 // Golden ordering: States → Refs → Functions → Effects → UI
 
@@ -18,26 +19,64 @@ import SmartPayload from './SmartPayload';
 // fallback localhost:5000 — local dev bilkul untouched
 const API = import.meta.env?.VITE_API_URL || 'http://localhost:5000';
 
+// ═══ Sprint 11: AUTH helpers (token localStorage me — 7 din valid) ═══
+const TOKEN_KEY = 'devpulse_token';
+const USER_KEY = 'devpulse_user';
+
+const getToken = () => localStorage.getItem(TOKEN_KEY) || '';
+const getSavedUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+  } catch {
+    return null;
+  }
+};
+const saveAuth = (token, user) => {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(USER_KEY, JSON.stringify(user || {}));
+};
+const clearAuth = () => {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+};
+
+// authFetch — HAR API call pe token header jata hai. Agar backend 401 bole
+// (token expire/galat) to auto-logout — login page dikh jayega.
+// (Sirf /api/* calls pe lagta hai — /hooks/* webhooks provider-facing hain,
+// Stripe ko token nahi de sakte, wo bilkul untouched)
+const authFetch = async (path, opts = {}) => {
+  const headers = { ...(opts.headers || {}) };
+  if (getToken()) headers.Authorization = `Bearer ${getToken()}`;
+  const res = await fetch(path, { ...opts, headers });
+  if (res.status === 401 && getToken()) {
+    // token expire/galat — logout karo, AuthPage dikh jayega (reload pe)
+    clearAuth();
+    window.location.reload();
+  }
+  return res;
+};
+
 // ── UI helpers (component ke bahar — har render pe dubara na banein) ──
+// Glass mono: methods grey shades pe — DELETE akela red (khatra wala action)
 const METHOD_CLASS = {
-  GET: 'bg-sky-500/15 text-sky-400',
-  POST: 'bg-emerald-500/15 text-emerald-400',
-  PUT: 'bg-amber-500/15 text-amber-400',
-  PATCH: 'bg-purple-500/15 text-purple-400',
-  DELETE: 'bg-red-500/15 text-red-400',
+  GET: 'bg-white/10 text-slate-300',
+  POST: 'bg-white/20 text-white',
+  PUT: 'bg-white/10 text-slate-200',
+  PATCH: 'bg-white/5 text-slate-400',
+  DELETE: 'bg-red-500/15 text-red-300',
 };
 
 const statusColor = (code) => {
   if (code >= 200 && code < 300) return 'bg-emerald-500/15 text-emerald-400';
-  if (code >= 300 && code < 400) return 'bg-sky-500/15 text-sky-400';
+  if (code >= 300 && code < 400) return 'bg-white/10 text-slate-200';
   if (code >= 400 && code < 500) return 'bg-amber-500/15 text-amber-400';
   return 'bg-red-500/15 text-red-400';
 };
 
 const CHAOS_STATUSES = [200, 204, 400, 401, 403, 404, 429, 500, 502, 503, 504];
 
-// Navy theme ka card — har jagah same look
-const CARD = 'rounded-xl border border-[#1d3260] bg-[#0a142b]/90 shadow-[0_0_24px_rgba(37,99,235,0.08)]';
+// Glassmorphism card — har jagah same look (frosted glass: translucency + blur + soft border)
+const CARD = 'rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.35)]';
 
 // ── Response parse helpers (backend ki har shape handle karte hain) ──
 const pickArray = (data) => {
@@ -67,7 +106,7 @@ const bucketize = (logs, filterFn) => {
   return arr;
 };
 
-const Sparkline = ({ data, stroke = '#38bdf8' }) => {
+const Sparkline = ({ data, stroke = '#e4e4e7' }) => {
   const w = 90, h = 28;
   const max = Math.max(...data, 1);
   const pts = data
@@ -90,15 +129,15 @@ const AreaChart = ({ data }) => {
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[90px]" preserveAspectRatio="none">
       <defs>
         <linearGradient id="pulse" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+          <stop offset="0%" stopColor="#e4e4e7" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#e4e4e7" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="#1d3260" strokeWidth="1" />
+        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="#27272a" strokeWidth="1" />
       ))}
       <polygon points={`0,${h} ${pts} ${w},${h}`} fill="url(#pulse)" />
-      <polyline points={pts} fill="none" stroke="#38bdf8" strokeWidth="2" />
+      <polyline points={pts} fill="none" stroke="#e4e4e7" strokeWidth="2" />
     </svg>
   );
 };
@@ -112,7 +151,7 @@ const Donut = ({ parts }) => {
   return (
     <div className="flex items-center gap-4">
       <svg viewBox="0 0 100 100" className="w-24 h-24 shrink-0">
-        <circle cx="50" cy="50" r={r} fill="none" stroke="#12244a" strokeWidth="12" />
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#27272a" strokeWidth="12" />
         {total > 0 &&
           parts.map((p) => {
             const len = (p.value / total) * C;
@@ -129,7 +168,7 @@ const Donut = ({ parts }) => {
             offset += len;
             return el;
           })}
-        <text x="50" y="54" textAnchor="middle" fill="#e2e8f0" fontSize="14" fontWeight="bold">{total}</text>
+        <text x="50" y="54" textAnchor="middle" fill="#fafafa" fontSize="14" fontWeight="bold">{total}</text>
       </svg>
       <div className="space-y-1">
         {parts.map((p) => (
@@ -160,16 +199,179 @@ const RailBtn = ({ icon, title, active, onClick }) => (
     onClick={onClick}
     title={title}
     className={`w-10 h-10 rounded-lg text-lg flex items-center justify-center transition ${active
-      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-[0_0_14px_rgba(56,189,248,0.25)]'
-      : 'text-slate-500 hover:text-slate-200 border border-transparent hover:bg-[#0d1a36]'
+      ? 'bg-white/10 text-white border border-white/25 shadow-[0_0_14px_rgba(255,255,255,0.15)]'
+      : 'text-slate-500 hover:text-slate-200 border border-transparent hover:bg-white/[0.05]'
       }`}
   >
     {icon}
   </button>
 );
 
+// ═══ Sprint 11b: AuthPage v2 — GLASSMORPHISM (grey/white/black) ═══
+// - Register me hor detail: Naam + Email + Password + Confirm Password
+// - Signup success → dashboard NAHI — Login page pe wapas (user ki requirement)
+function AuthPage({ onAuthed }) {
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState('');
+  const [okMsg, setOkMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const switchMode = (m) => {
+    setMode(m);
+    setMsg('');
+    setOkMsg('');
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (mode === 'register' && password !== confirm) {
+      setMsg('Confirm password same nahi hai — dono passwords match karo');
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    setOkMsg('');
+    try {
+      // NOTE: yahan plain fetch hai (authFetch nahi) — login fail (401) pe
+      // auto-logout reload trigger NAHI ho, error message seedha dikhe
+      const res = await fetch(`${API}/api/auth/${mode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mode === 'register' ? { name, email, password } : { email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setMsg(data.error || `Fail (${res.status})`);
+        return;
+      }
+      if (mode === 'register') {
+        // USER KI REQUIREMENT: signup ke baad dashboard NAHI khulta —
+        // login pe wapas jao, email prefill, success banner dikha do
+        setMode('login');
+        setPassword('');
+        setConfirm('');
+        setOkMsg('Account ban gaya! Ab apne password se login karo ↓');
+        return;
+      }
+      saveAuth(data.token, data.user);
+      onAuthed(data.user || { email }); // App ko bata do — dashboard dikhao
+    } catch (err) {
+      setMsg(`Backend se connect nahi hua — backend chal raha hai? (${err.message})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inputCls =
+    'w-full rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2.5 text-sm text-white outline-none focus:border-white/35 placeholder:text-slate-500 transition';
+
+  return (
+    <div className="min-h-screen bg-[#09090b] text-slate-100 flex items-center justify-center relative">
+      {/* Upar halka white glow — glass blueprint wala feel */}
+      <div
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{ background: 'radial-gradient(ellipse 60% 40% at 50% 0%, rgba(255,255,255,0.10), transparent 70%)' }}
+      />
+      <div className={`relative z-10 w-full max-w-md mx-4 ${CARD} p-8`}>
+        <div className="text-center mb-6">
+          <h1 className="text-2xl font-bold flex items-center justify-center gap-2">
+            <span className="text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.35)]">⚡</span> DevPulse
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">Webhook Gateway — login karo, phir apne endpoints banao</p>
+        </div>
+
+        {/* Login / Register tabs */}
+        <div className="flex gap-1 bg-white/[0.05] border border-white/10 rounded-lg p-1 mb-6">
+          {['login', 'register'].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => switchMode(m)}
+              className={`flex-1 py-1.5 rounded-md text-sm transition ${mode === m
+                ? 'bg-white/10 text-white border border-white/25'
+                : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+            >
+              {m === 'login' ? 'Login' : 'Register'}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={submit} className="space-y-3">
+          {mode === 'register' && (
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Poora naam (e.g. Muhammad Zakawat)"
+              className={inputCls}
+            />
+          )}
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email"
+            className={inputCls}
+          />
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password (6+ characters)"
+            className={inputCls}
+          />
+          {mode === 'register' && (
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder="Confirm password (dobara likho)"
+              className={inputCls}
+            />
+          )}
+          {msg && (
+            <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+              {msg}
+            </div>
+          )}
+          {okMsg && (
+            <div className="text-xs text-white bg-white/[0.08] border border-white/25 rounded-lg px-3 py-2 font-semibold">
+              ✔ {okMsg}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-2.5 rounded-lg font-semibold text-sm bg-white text-black hover:bg-white/90 disabled:opacity-50 transition shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+          >
+            {busy ? 'Ruko…' : mode === 'login' ? 'Login' : 'Account banao'}
+          </button>
+        </form>
+
+        <p className="text-[10px] text-slate-600 mt-5 text-center leading-relaxed">
+          Password bcrypt hash hota hai — plain kabhi save nahi hota.<br />
+          JWT token 7 din valid, localStorage me rehta hai.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   // ═══ 1) STATES ═══
+  // Sprint 11: auth gate — token ho to dashboard, warna AuthPage (login screen)
+  const [authed, setAuthed] = useState(Boolean(getToken()));
+  const [user, setUser] = useState(getSavedUser());
   const [view, setView] = useState('dashboard');
   const [endpoints, setEndpoints] = useState([]);
   const [activeSlug, setActiveSlug] = useState('');
@@ -208,7 +410,7 @@ export default function App() {
   // Sare endpoints lao — jo shape backend bheje, sab handle
   const loadEndpoints = async () => {
     try {
-      const res = await fetch(`${API}/api/endpoints`);
+      const res = await authFetch(`${API}/api/endpoints`);
       const data = await res.json();
       const arr = pickArray(data);
       setEndpoints(arr);
@@ -223,7 +425,7 @@ export default function App() {
   const loadLogs = async (slug) => {
     if (!slug) return;
     try {
-      const res = await fetch(`${API}/api/endpoints/${slug}/logs`);
+      const res = await authFetch(`${API}/api/endpoints/${slug}/logs`);
       const data = await res.json();
       setLogs(pickArray(data));
     } catch (err) {
@@ -268,7 +470,7 @@ export default function App() {
     // Sprint 10: Destination panel sync (optimistic, phir API se confirm)
     setDestUrl(ep?.destinationUrl || '');
     setDestMsg('');
-    fetch(`${API}/api/destination/${encodeURIComponent(slug)}`)
+    authFetch(`${API}/api/destination/${encodeURIComponent(slug)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d && d.ok !== false && typeof d.destinationUrl === 'string') setDestUrl(d.destinationUrl);
@@ -286,7 +488,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API}/api/endpoints`, {
+      const res = await authFetch(`${API}/api/endpoints`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
@@ -339,7 +541,7 @@ export default function App() {
         timestamp: new Date().toISOString(),
         message: 'Signed test — HMAC enforced, secret browser se nahi gaya',
       };
-      const res = await fetch(`${API}/api/send`, {
+      const res = await authFetch(`${API}/api/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slug: activeSlug, payload: demoPayload }),
@@ -369,7 +571,7 @@ export default function App() {
     const delayMs = Number(chaosDelay) || 0;
     const status = Number(chaosStatus) || 500;
     try {
-      const res = await fetch(`${API}/api/endpoints/${activeSlug}/chaos`, {
+      const res = await authFetch(`${API}/api/endpoints/${activeSlug}/chaos`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -404,7 +606,7 @@ export default function App() {
     if (!activeSlug) return;
     const secret = secretInput.trim();
     try {
-      const res = await fetch(`${API}/api/endpoints/${activeSlug}/secret`, {
+      const res = await authFetch(`${API}/api/endpoints/${activeSlug}/secret`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ secret }),
@@ -440,7 +642,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API}/api/destination/${activeSlug}`, {
+      const res = await authFetch(`${API}/api/destination/${activeSlug}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ destinationUrl: url }),
@@ -475,7 +677,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API}/api/rules/${activeSlug}`, {
+      const res = await authFetch(`${API}/api/rules/${activeSlug}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -519,7 +721,7 @@ export default function App() {
     }
     setReplayMsg('↻ Replay bhej raha hun...');
     try {
-      const res = await fetch(`${API}/api/replay`, {
+      const res = await authFetch(`${API}/api/replay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slug, payload, logId: log._id }),
@@ -588,29 +790,43 @@ export default function App() {
   const errBuckets = bucketize(logs, (l) => l.statusCode >= 400);
   const sigBuckets = bucketize(logs, (l) => l.sigValid === true);
 
+  // ═══ Sprint 11: AUTH GATE — login na ho to dashboard ke bajaye AuthPage ═══
+  // (Ye return hooks ke BAAD hai — React rules ke mutabiq sahi jagah)
+  if (!authed) {
+    return (
+      <AuthPage
+        onAuthed={(u) => {
+          setUser(u);
+          setAuthed(true);
+          loadEndpoints(); // login ke foran baad endpoints lao
+        }}
+      />
+    );
+  }
+
   // ═══ 5) UI ═══
   return (
-    <div className="min-h-screen bg-[#050b1a] text-slate-100 relative">
+    <div className="min-h-screen bg-[#09090b] text-slate-100 relative">
       {/* Upar halka neon glow — blueprint wala feel */}
       <div
         className="pointer-events-none fixed inset-0 z-0"
-        style={{ background: 'radial-gradient(ellipse 60% 40% at 50% 0%, rgba(37,99,235,0.18), transparent 70%)' }}
+        style={{ background: 'radial-gradient(ellipse 60% 40% at 50% 0%, rgba(255,255,255,0.10), transparent 70%)' }}
       />
 
       {/* Header */}
-      <header className="relative z-10 border-b border-[#16294f] bg-[#070f22]/85 backdrop-blur px-6 py-3 flex items-center justify-between">
+      <header className="relative z-10 border-b border-white/10 bg-white/[0.03] backdrop-blur px-6 py-3 flex items-center justify-between">
         <div>
           <h1 className="text-lg font-bold flex items-center gap-2">
-            <span className="text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.8)]">⚡</span> DevPulse
+            <span className="text-slate-200 drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">⚡</span> DevPulse
           </h1>
           <p className="text-[11px] text-slate-500">Webhook Mocking & Chaos Testing Engine</p>
         </div>
         <div className="flex items-center gap-4">
-          <nav className="flex gap-1 bg-[#0d1a36] border border-[#1d3260] rounded-lg p-1">
+          <nav className="flex gap-1 bg-white/[0.05] border border-white/10 rounded-lg p-1">
             <button
               onClick={() => setView('dashboard')}
               className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'dashboard'
-                ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                ? 'bg-white/10 text-white border border-white/20'
                 : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
@@ -619,13 +835,31 @@ export default function App() {
             <button
               onClick={() => setView('analytics')}
               className={`px-3 py-1.5 rounded-md text-sm transition ${view === 'analytics'
-                ? 'bg-sky-600/25 text-sky-300 border border-sky-500/40'
+                ? 'bg-white/10 text-white border border-white/20'
                 : 'text-slate-400 hover:text-slate-100 border border-transparent'
                 }`}
             >
               📊 Analytics
             </button>
           </nav>
+          {/* Sprint 11: user chip + logout — kaun login hai, hamesha nazar */}
+          <div className="flex items-center gap-2 bg-white/[0.05] border border-white/10 rounded-lg px-3 py-1.5">
+            <span className="w-6 h-6 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-[10px] text-white font-bold">
+              {(user?.email || '?').slice(0, 1).toUpperCase()}
+            </span>
+            <span className="text-xs text-slate-300 max-w-[180px] truncate">{user?.email || 'user'}</span>
+            <button
+              onClick={() => {
+                clearAuth();
+                setUser(null);
+                setAuthed(false); // AuthPage wapas dikh jayega
+              }}
+              className="text-[11px] text-red-400 hover:text-red-300 ml-1"
+              title="Logout — token delete"
+            >
+              Logout
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <span className={`w-2.5 h-2.5 rounded-full ${connected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
             <span className="text-xs text-slate-400">{connected ? 'Live' : 'Offline'}</span>
@@ -637,18 +871,18 @@ export default function App() {
       {view === 'dashboard' && (
         <div className="relative z-10 flex h-[calc(100vh-57px)]">
           {/* Icon rail — template jaisa left strip */}
-          <div className="w-14 shrink-0 border-r border-[#16294f] bg-[#070f22] flex flex-col items-center py-4 gap-2">
-            <div className="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-lg shadow-[0_0_14px_rgba(56,189,248,0.3)]">
+          <div className="w-14 shrink-0 border-r border-white/10 bg-[#0c0c0f] flex flex-col items-center py-4 gap-2">
+            <div className="w-9 h-9 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center text-lg shadow-[0_0_14px_rgba(255,255,255,0.18)]">
               ⚡
             </div>
-            <div className="w-8 h-px bg-[#16294f] my-1" />
+            <div className="w-8 h-px bg-white/[0.08] my-1" />
             <RailBtn active={view === 'dashboard'} onClick={() => setView('dashboard')} icon="🏠" title="Dashboard" />
             <RailBtn active={view === 'analytics'} onClick={() => setView('analytics')} icon="📊" title="Analytics" />
-            <div className="mt-auto text-[9px] text-slate-600 font-mono">v10</div>
+            <div className="mt-auto text-[9px] text-slate-600 font-mono">v12</div>
           </div>
 
           {/* Sidebar — endpoints */}
-          <aside className="w-72 shrink-0 border-r border-[#16294f] bg-[#070f22] p-4 overflow-y-auto flex flex-col gap-4">
+          <aside className="w-72 shrink-0 border-r border-white/10 bg-[#0c0c0f] p-4 overflow-y-auto flex flex-col gap-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-300 mb-2">Endpoints</h2>
               <div className="flex gap-2">
@@ -658,11 +892,11 @@ export default function App() {
                   onKeyDown={(e) => e.key === 'Enter' && createEndpoint()}
                   placeholder="e.g. Payment Service"
                   autoComplete="off"
-                  className="flex-1 bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm outline-none focus:border-sky-500 placeholder:text-slate-600"
+                  className="flex-1 bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm outline-none focus:border-white/25 placeholder:text-slate-600"
                 />
                 <button
                   onClick={createEndpoint}
-                  className="bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-lg text-sm font-semibold shadow-[0_0_16px_rgba(56,189,248,0.25)]"
+                  className="bg-white hover:bg-white/90 text-black px-3 py-2 rounded-lg text-sm font-semibold shadow-[0_0_16px_rgba(255,255,255,0.15)]"
                 >
                   + Create
                 </button>
@@ -675,16 +909,16 @@ export default function App() {
                   key={ep.slug}
                   onClick={() => selectEndpoint(ep.slug, ep)}
                   className={`text-left p-3 rounded-lg border transition ${ep.slug === activeSlug
-                    ? 'border-sky-500 bg-sky-500/10 shadow-[0_0_16px_rgba(56,189,248,0.12)]'
-                    : 'border-[#16294f] bg-[#0a142b] hover:border-[#2b4a8f]'
+                    ? 'border-white/25 bg-white/[0.06] shadow-[0_0_16px_rgba(255,255,255,0.10)]'
+                    : 'border-white/10 bg-white/[0.03] hover:border-white/20'
                     }`}
                 >
                   <div className="text-sm font-medium flex items-center gap-2">
                     {ep.name}
                     {(ep.secret || '').trim() ? (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">LOCKED</span>
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-white">LOCKED</span>
                     ) : (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#12244a] text-slate-500">OPEN</span>
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/[0.08] text-slate-500">OPEN</span>
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono">/{ep.slug}</div>
@@ -710,24 +944,24 @@ export default function App() {
                     Webhook URL — isko copy karke provider (GitHub/Stripe/Shopify) me paste karo
                   </div>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 bg-[#050b1a] border border-[#16294f] rounded-lg px-3 py-2 text-sm font-mono text-sky-300 truncate">
+                    <code className="flex-1 bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm font-mono text-white truncate">
                       {API}/hooks/{activeSlug}
                     </code>
                     <button
                       onClick={copyUrl}
-                      className="bg-[#0d1a36] hover:bg-[#12244a] border border-[#1d3260] px-3 py-2 rounded-lg text-sm shrink-0"
+                      className="bg-white/[0.05] hover:bg-white/[0.08] border border-white/10 px-3 py-2 rounded-lg text-sm shrink-0"
                     >
                       {copied ? '✅ Copied' : '📋 Copy'}
                     </button>
                     <button
                       onClick={testGet}
-                      className="bg-[#0d1a36] hover:bg-[#12244a] border border-[#1d3260] px-3 py-2 rounded-lg text-sm shrink-0"
+                      className="bg-white/[0.05] hover:bg-white/[0.08] border border-white/10 px-3 py-2 rounded-lg text-sm shrink-0"
                     >
                       🧪 Test GET
                     </button>
                     <button
                       onClick={testPostSigned}
-                      className="bg-sky-600/25 hover:bg-sky-500/30 border border-sky-500/40 px-3 py-2 rounded-lg text-sm text-sky-200 shrink-0"
+                      className="bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 rounded-lg text-sm text-white/90 shrink-0"
                     >
                       ⚡ Test POST (signed)
                     </button>
@@ -737,7 +971,7 @@ export default function App() {
                   </div>
                   <div className="text-[10px] text-slate-600 mt-1">
                     ℹ️ Test GET = bina signature → LOCKED mode me 401 proof · Test POST = signed (/api/send) → SIG OK 200 (chaos ON ho to SIG OK + 500)
-                    {testMsg && <div className="mt-2 text-xs text-sky-300">{testMsg}</div>}
+                    {testMsg && <div className="mt-2 text-xs text-white">{testMsg}</div>}
                   </div>
                 </div>
 
@@ -747,9 +981,9 @@ export default function App() {
                     label="Total Requests"
                     value={total}
                     chip="⚡ live via socket"
-                    chipClass="bg-sky-500/15 text-sky-400"
+                    chipClass="bg-white/10 text-slate-200"
                     buckets={allBuckets}
-                    stroke="#38bdf8"
+                    stroke="#e4e4e7"
                   />
                   <StatCard
                     label="2xx Success"
@@ -757,7 +991,7 @@ export default function App() {
                     chip={total ? `${Math.round((okCount / total) * 100)}% of traffic` : '—'}
                     chipClass="bg-emerald-500/15 text-emerald-400"
                     buckets={okBuckets}
-                    stroke="#34d399"
+                    stroke="#e4e4e7"
                   />
                   <StatCard
                     label="4xx / 5xx Errors"
@@ -771,9 +1005,9 @@ export default function App() {
                     label="SIG Verified"
                     value={sigOkCount}
                     chip="🔒 HMAC passed"
-                    chipClass="bg-sky-500/15 text-sky-300"
+                    chipClass="bg-white/10 text-white"
                     buckets={sigBuckets}
-                    stroke="#7dd3fc"
+                    stroke="#d4d4d8"
                   />
                 </div>
 
@@ -790,10 +1024,10 @@ export default function App() {
                     <h3 className="text-sm font-semibold text-white mb-2">🍩 Status Split</h3>
                     <Donut
                       parts={[
-                        { label: '2xx OK', value: okCount, color: '#34d399' },
-                        { label: '4xx Warn', value: warn4, color: '#fbbf24' },
+                        { label: '2xx OK', value: okCount, color: '#e4e4e7' },
+                        { label: '4xx Warn', value: warn4, color: '#a1a1aa' },
                         { label: '5xx Err', value: err5, color: '#f87171' },
-                        { label: 'Other', value: Math.max(total - okCount - errCount, 0), color: '#38bdf8' },
+                        { label: 'Other', value: Math.max(total - okCount - errCount, 0), color: '#e4e4e7' },
                       ]}
                     />
                   </div>
@@ -805,8 +1039,8 @@ export default function App() {
                     <h3 className="text-sm font-semibold text-white">🔒 Signature Verification (HMAC)</h3>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded ${(savedSecret || '').trim()
-                        ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
-                        : 'bg-[#12244a] text-slate-500 border border-[#1d3260]'
+                        ? 'bg-white/10 text-white border border-white/20'
+                        : 'bg-white/[0.08] text-slate-500 border border-white/10'
                         }`}
                     >
                       {(savedSecret || '').trim() ? 'LOCKED' : 'OPEN MODE'}
@@ -819,11 +1053,11 @@ export default function App() {
                       onChange={(e) => setSecretInput(e.target.value)}
                       placeholder="webhook secret (e.g. devpulse-secret-123)"
                       autoComplete="new-password"
-                      className="flex-1 min-w-[220px] bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-sky-500 placeholder:text-slate-600"
+                      className="flex-1 min-w-[220px] bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-white/25 placeholder:text-slate-600"
                     />
                     <button
                       onClick={applySecret}
-                      className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(56,189,248,0.3)]"
+                      className="bg-white hover:bg-white/90 text-black font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(255,255,255,0.18)]"
                     >
                       Save Secret
                     </button>
@@ -839,7 +1073,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-2">
                     <h3 className="text-sm font-semibold text-white">➡ Destination Server (Forwarding)</h3>
                     {destUrl && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">FORWARDING ON</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15 text-white">FORWARDING ON</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -847,11 +1081,11 @@ export default function App() {
                       value={destUrl}
                       onChange={(e) => setDestUrl(e.target.value)}
                       placeholder="apne server ka URL (e.g. https://user-app.ngrok.app/webhooks)"
-                      className="flex-1 min-w-[220px] bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-sky-500 placeholder:text-slate-600"
+                      className="flex-1 min-w-[220px] bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-white/25 placeholder:text-slate-600"
                     />
                     <button
                       onClick={() => applyDest()}
-                      className="bg-cyan-600 hover:bg-cyan-500 text-white font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.3)]"
+                      className="bg-white hover:bg-white/90 text-black font-bold px-4 py-2 rounded-lg text-sm shrink-0 shadow-[0_0_16px_rgba(255,255,255,0.18)]"
                     >
                       Save
                     </button>
@@ -860,7 +1094,7 @@ export default function App() {
                         setDestUrl('');
                         applyDest('');
                       }}
-                      className="border border-[#1d3260] text-slate-400 hover:text-slate-200 px-3 py-2 rounded-lg text-xs shrink-0"
+                      className="border border-white/10 text-slate-400 hover:text-slate-200 px-3 py-2 rounded-lg text-xs shrink-0"
                     >
                       Off
                     </button>
@@ -868,7 +1102,7 @@ export default function App() {
                   <div className="text-[10px] text-slate-500 mt-2">
                     Gateway model: DevPulse delivery RECEIVE kar ke AAPKE server pe HMAC-signed forward karta hai (10s timeout). Log pe ➡ FWD badge = destination ka result (handled ya nahi). Khali kar ke Save = forwarding off. Sirf 2xx accepted deliveries forward hoti hain — 401/chaos wali destination tak nahi jati.
                   </div>
-                  {destMsg && <div className="mt-2 text-xs text-cyan-300">{destMsg}</div>}
+                  {destMsg && <div className="mt-2 text-xs text-white/90">{destMsg}</div>}
                 </div>
 
                 {/* Chaos panel */}
@@ -878,8 +1112,8 @@ export default function App() {
                     <button
                       onClick={() => setChaosEnabled(!chaosEnabled)}
                       className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${chaosEnabled
-                        ? 'bg-amber-500/20 text-amber-400 border-amber-600/50 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
-                        : 'bg-[#0d1a36] text-slate-400 border-[#1d3260]'
+                        ? 'bg-amber-500/20 text-amber-400 border-amber-600/50 shadow-[0_0_14px_rgba(255,255,255,0.12)]'
+                        : 'bg-white/[0.05] text-slate-400 border-white/10'
                         }`}
                     >
                       {chaosEnabled ? '🌪️ ON' : 'OFF'}
@@ -891,13 +1125,13 @@ export default function App() {
                       type="number"
                       value={chaosDelay}
                       onChange={(e) => setChaosDelay(e.target.value)}
-                      className="w-24 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
+                      className="w-24 bg-[#09090b] border border-white/10 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
                     />
                     <label className="text-xs text-slate-500 ml-2">Force Status</label>
                     <select
                       value={chaosStatus}
                       onChange={(e) => setChaosStatus(e.target.value)}
-                      className="bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
+                      className="bg-[#09090b] border border-white/10 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-amber-500"
                     >
                       {CHAOS_STATUSES.map((s) => (
                         <option key={s} value={s}>{s}</option>
@@ -905,7 +1139,7 @@ export default function App() {
                     </select>
                     <button
                       onClick={applyChaos}
-                      className="ml-auto bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(251,191,36,0.25)]"
+                      className="ml-auto bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(255,255,255,0.12)]"
                     >
                       ⚡ Apply
                     </button>
@@ -922,13 +1156,13 @@ export default function App() {
                 <div className={`${CARD} p-4`}>
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">🎭 Response Rules</h3>
-                    <div className="flex gap-1 bg-[#0d1a36] border border-[#1d3260] rounded-lg p-1">
+                    <div className="flex gap-1 bg-white/[0.05] border border-white/10 rounded-lg p-1">
                       {['default', 'custom'].map((m) => (
                         <button
                           key={m}
                           onClick={() => setRulesMode(m)}
                           className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${rulesMode === m
-                            ? 'bg-purple-500/25 text-purple-300 border border-purple-500/40'
+                            ? 'bg-white/15 text-white/90 border border-white/25'
                             : 'text-slate-400 hover:text-slate-100 border border-transparent'
                             }`}
                         >
@@ -945,18 +1179,18 @@ export default function App() {
                           type="number"
                           value={rulesStatus}
                           onChange={(e) => setRulesStatus(e.target.value)}
-                          className="w-20 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-purple-500"
+                          className="w-20 bg-[#09090b] border border-white/10 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-white/20"
                         />
                         <label className="text-xs text-slate-500 ml-2">Delay (ms)</label>
                         <input
                           type="number"
                           value={rulesDelay}
                           onChange={(e) => setRulesDelay(e.target.value)}
-                          className="w-20 bg-[#050b1a] border border-[#1d3260] rounded-lg px-2 py-1.5 text-sm outline-none focus:border-purple-500"
+                          className="w-20 bg-[#09090b] border border-white/10 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-white/20"
                         />
                         <button
                           onClick={applyRules}
-                          className="ml-auto bg-purple-600 hover:bg-purple-500 text-white font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(168,85,247,0.25)]"
+                          className="ml-auto bg-white hover:bg-white/90 text-black font-bold px-4 py-1.5 rounded-lg text-sm shadow-[0_0_14px_rgba(255,255,255,0.12)]"
                         >
                           ⚡ Save Rules
                         </button>
@@ -966,7 +1200,7 @@ export default function App() {
                         onChange={(e) => setRulesBody(e.target.value)}
                         rows={3}
                         placeholder='Response body — JSON ya plain text, e.g. {"accepted": true, "queued": 42}'
-                        className="mt-2 w-full bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-purple-500 placeholder:text-slate-600 resize-y"
+                        className="mt-2 w-full bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-white/20 placeholder:text-slate-600 resize-y"
                       />
                       <div className="mt-2 text-[10px] text-slate-500">
                         💡 Webhook ke 2xx SUCCESS response ko ye custom status/body/delay milta hai. SIG-fail (401) aur chaos (non-2xx) untouched rehte hain — teeno features ek sath safe compose hote hain.
@@ -999,9 +1233,9 @@ export default function App() {
                       <button
                         key={log._id}
                         onClick={() => setSelectedLog(log)}
-                        className="w-full flex items-center gap-3 bg-[#050b1a] border border-[#16294f] hover:border-sky-600/60 rounded-lg px-3 py-2 text-left transition"
+                        className="w-full flex items-center gap-3 bg-[#09090b] border border-white/10 hover:border-white/25 rounded-lg px-3 py-2 text-left transition"
                       >
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${METHOD_CLASS[log.method] || 'bg-[#12244a] text-slate-300'}`}>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${METHOD_CLASS[log.method] || 'bg-white/[0.08] text-slate-300'}`}>
                           {log.method}
                         </span>
                         <span className="font-mono text-xs text-slate-400 flex-1 truncate">/hooks/{log.slug}</span>
@@ -1016,7 +1250,7 @@ export default function App() {
                         )}
                         {log.forward && (
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${log.forward.ok ? 'bg-cyan-500/15 text-cyan-300' : 'bg-red-500/15 text-red-400'
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${log.forward.ok ? 'bg-white/15 text-white' : 'bg-red-500/15 text-red-400'
                               }`}
                           >
                             ➡ {log.forward.ok ? `FWD ${log.forward.status}` : 'FWD FAIL'}
@@ -1046,7 +1280,7 @@ export default function App() {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => replayLog(selectedLog)}
-                          className="bg-sky-600/25 hover:bg-sky-500/30 border border-sky-500/40 px-3 py-1 rounded-md text-xs text-sky-200 font-bold"
+                          className="bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-1 rounded-md text-xs text-white/90 font-bold"
                         >
                           ↻ Replay
                         </button>
@@ -1058,8 +1292,8 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                    {replayMsg && <div className="mb-2 text-xs text-sky-300">{replayMsg}</div>}
-                    <div className="bg-[#050b1a] border border-[#16294f] rounded-lg p-3 max-h-80 overflow-auto">
+                    {replayMsg && <div className="mb-2 text-xs text-white">{replayMsg}</div>}
+                    <div className="bg-[#09090b] border border-white/10 rounded-lg p-3 max-h-80 overflow-auto">
                       <ReactJson src={selectedLog} theme="monokai" collapsed={1} displayDataTypes={false} />
                     </div>
                   </div>

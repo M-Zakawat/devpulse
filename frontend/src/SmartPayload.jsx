@@ -1,4 +1,4 @@
-// frontend/src/SmartPayload.jsx — v3.1 (Sprint 6)
+// frontend/src / SmartPayload.jsx — v3.1(Sprint 6)
 // Smart Payload Generator — navy neon theme + SIGNED send + LOCAL fallback
 //
 // v3.1: ab purana /api/generate route bhi try hota hai (backend me pehle se
@@ -15,7 +15,8 @@
 import { useState } from 'react';
 import ReactJson from '@microlink/react-json-view';
 
-const API = 'http://localhost:5000';
+// Sprint 9: env-based API base (VITE_API_URL), fallback localhost — dev untouched
+const API = import.meta.env?.VITE_API_URL || 'http://localhost:5000';
 
 const PROVIDERS = [
     { value: 'github', label: '🐙 GitHub' },
@@ -351,7 +352,7 @@ export default function SmartPayload({ slug }) {
                     setSendMsg(`📨 Status: ${s} — ${sigTxt}`);
                 }
             }
-        } catch (err) {
+        } catch {
             setSendOk(false);
             setSendMsg('❌ Backend tak request nahi pohanchi — server chal raha hai?');
         }
@@ -359,11 +360,11 @@ export default function SmartPayload({ slug }) {
     };
 
     return (
-        <div className="rounded-xl border border-[#1d3260] bg-[#0a142b]/90 shadow-[0_0_24px_rgba(37,99,235,0.08)] p-4">
+        <div className="rounded-xl border border-white/10 bg-white/[0.04] backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.35)] p-4">
             {/* Header */}
             <div className="flex items-center justify-between mb-1">
                 <h3 className="text-sm font-semibold text-white">🧠 Smart Payload Generator</h3>
-                <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">
+                <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-white/85/15 text-white border border-white/20">
                     SPRINT 5 · SIGNED SEND
                 </span>
             </div>
@@ -376,7 +377,7 @@ export default function SmartPayload({ slug }) {
                 <select
                     value={provider}
                     onChange={(e) => changeProvider(e.target.value)}
-                    className="bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm outline-none focus:border-sky-500"
+                    className="bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm outline-none focus:border-white/25"
                 >
                     {PROVIDERS.map((p) => (
                         <option key={p.value} value={p.value}>{p.label}</option>
@@ -385,7 +386,7 @@ export default function SmartPayload({ slug }) {
                 <select
                     value={event}
                     onChange={(e) => setEvent(e.target.value)}
-                    className="bg-[#050b1a] border border-[#1d3260] rounded-lg px-3 py-2 text-sm outline-none focus:border-sky-500"
+                    className="bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-sm outline-none focus:border-white/25"
                 >
                     {EVENTS[provider].map((ev) => (
                         <option key={ev} value={ev}>{ev}</option>
@@ -394,7 +395,7 @@ export default function SmartPayload({ slug }) {
                 <button
                     onClick={generatePayload}
                     disabled={busy}
-                    className="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-lg text-sm shadow-[0_0_16px_rgba(56,189,248,0.25)]"
+                    className="bg-white hover:bg-white/90 disabled:opacity-50 text-black font-semibold px-4 py-2 rounded-lg text-sm shadow-[0_0_16px_rgba(255,255,255,0.15)]"
                 >
                     ⚡ Generate
                 </button>
@@ -406,11 +407,11 @@ export default function SmartPayload({ slug }) {
             )}
 
             {/* Payload preview */}
-            <div className="mt-3 bg-[#050b1a] border border-[#16294f] rounded-lg p-3 max-h-72 overflow-auto">
+            <div className="mt-3 bg-[#09090b] border border-white/10 rounded-lg p-3 max-h-72 overflow-auto">
                 {payload ? (
                     <ReactJson src={payload} theme="monokai" collapsed={1} displayDataTypes={false} />
                 ) : (
-                    <div className="border border-dashed border-[#1d3260] rounded-lg py-6 text-center text-xs text-slate-600">
+                    <div className="border border-dashed border-white/10 rounded-lg py-6 text-center text-xs text-slate-600">
                         Payload yahan aayega — provider + event select kar ke ⚡ Generate dabao
                     </div>
                 )}
@@ -421,7 +422,7 @@ export default function SmartPayload({ slug }) {
                 <button
                     onClick={sendPayload}
                     disabled={busy || !payload}
-                    className="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-lg text-sm shadow-[0_0_18px_rgba(56,189,248,0.35)]"
+                    className="bg-white hover:bg-white/90 disabled:opacity-50 text-black font-bold px-5 py-2.5 rounded-lg text-sm shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
                 >
                     🚀 Send to Endpoint
                 </button>
@@ -430,7 +431,7 @@ export default function SmartPayload({ slug }) {
                 </span>
             </div>
             {sendMsg && (
-                <div className={`mt-2 text-xs ${sendOk ? 'text-sky-300' : 'text-rose-400'}`}>{sendMsg}</div>
+                <div className={`mt-2 text-xs ${sendOk ? 'text-white' : 'text-rose-400'}`}>{sendMsg}</div>
             )}
         </div>
     );

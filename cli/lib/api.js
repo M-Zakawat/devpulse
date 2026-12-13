@@ -4,6 +4,8 @@
  * BHAI NOTE (ye samajh lo, viva me kaam aayega):
  * - 100% known routes: POST /api/payload/generate, GET /api/payload/events,
  *   POST /api/send (yehi Sprint 6 wali signed delivery hai).
+ * - Sprint 11: /api/auth/login|register + /api/auth/me — login ke baad token
+ *   config me save hota hai aur har request pe Bearer header jata hai.
  * - Endpoints CRUD / chaos / logs ke exact paths tera backend kis shape me
  *   rakhta hai, ye CLI pehle se nahi jaanta — is liye probe() har candidate
  *   path try karta hai aur jo PEHLA non-404 respond kare usko cache kar leta hai.
@@ -45,10 +47,15 @@ async function req(pathname, { method = 'GET', body, timeoutMs = 6000 } = {}) {
     const target = pathname.startsWith('http') ? pathname : base() + pathname;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    // Sprint 11: login ho to HAR request pe JWT token jata hai (endpoints/dest/rules
+    // ab backend pe protected hain — bina token 401 aata hai)
+    const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
+    const cfg = load();
+    if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
     try {
         const res = await fetch(target, {
             method,
-            headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+            headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
             signal: ctrl.signal,
         });
